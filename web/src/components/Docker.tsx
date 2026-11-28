@@ -239,7 +239,7 @@ export function ServiceTags({ services, wrap = false }: { services: { name: stri
   const shown = services.slice(0, MAX_SERVICE_TAGS);
   const hidden = services.slice(MAX_SERVICE_TAGS);
   return (
-    <div className={wrap ? 'flex max-w-full flex-wrap gap-1' : 'flex max-w-xs flex-nowrap gap-1 overflow-x-auto'}>
+    <div className={wrap ? 'flex min-w-0 max-w-full flex-wrap gap-1' : 'flex max-w-xs flex-nowrap gap-1 overflow-x-auto'}>
       {shown.map((s) => <Tag key={s.name} wrap={wrap}>{s.name}</Tag>)}
       {hidden.length > 0 && (
         <span title={hidden.map((s) => s.name).join(', ')} className="cursor-help">
@@ -279,7 +279,7 @@ export function DockerPanel({ host, running, onStarted }: { host: Host; running:
         <p className="p-4 text-sm text-muted">Aucune stack compose sur cet hôte.</p>
       ) : (
         <div>
-          <div className="divide-y divide-line @2xl:hidden">
+          <div className="divide-y divide-line @3xl:hidden">
             {d.stacks.map((st) => (
               <article key={st.name} className="min-w-0 space-y-3 p-4">
                 <div className="flex min-w-0 items-start justify-between gap-3">
@@ -302,8 +302,8 @@ export function DockerPanel({ host, running, onStarted }: { host: Host; running:
               </article>
             ))}
           </div>
-          <div className="hidden overflow-x-auto @2xl:block">
-          <table className="w-full text-sm">
+          <div className="hidden overflow-hidden @3xl:block">
+          <table className="w-full table-fixed text-sm">
             <thead className="border-b border-line">
               <tr>
                 <th className="th pl-4">Stack</th>
@@ -311,14 +311,14 @@ export function DockerPanel({ host, running, onStarted }: { host: Host; running:
                 <th className="th">Images</th>
                 {collecting && <th className="th">Logs</th>}
                 <th className="th hidden md:table-cell">Services</th>
-                {canWrite && <th className="th pr-4 text-right">Actions</th>}
+                {canWrite && <th className="th w-[184px] pr-4 text-right">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {d.stacks.map((st) => (
                 <tr key={st.name} className="hover:bg-raised/40">
                   <td className="td pl-4">
-                    <Link to={stackPath(host.id, st.name)} className="font-medium text-zinc-100 hover:text-emerald-300">
+                    <Link to={stackPath(host.id, st.name)} title={st.name} className="block truncate font-medium text-zinc-100 hover:text-emerald-300">
                       {st.name}
                     </Link>
                     {st.problems.length > 0 && <p className="text-xs text-amber-300">{st.problems.join(' · ')}</p>}
@@ -326,11 +326,11 @@ export function DockerPanel({ host, running, onStarted }: { host: Host; running:
                   <td className="td"><StackStatusBadge stack={st} /></td>
                   <td className="td">{st.managed && <ImageUpdateBadge update={st.update} count={st.updates} />}</td>
                   {collecting && <td className="td"><StackLogsCell host={host} stack={st} /></td>}
-                  <td className="td hidden md:table-cell">
-                    <ServiceTags services={st.services} />
+                  <td className="td hidden min-w-0 md:table-cell">
+                    <ServiceTags services={st.services} wrap />
                   </td>
                   {canWrite && (
-                    <td className="td pr-4">
+                    <td className="td w-[184px] pr-4">
                       <div className="flex justify-end"><StackActions host={host} stack={st} disabled={running} compact onStarted={onStarted} /></div>
                     </td>
                   )}
