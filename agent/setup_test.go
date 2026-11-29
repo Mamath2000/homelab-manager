@@ -207,3 +207,27 @@ func TestEnsureSshdRunDir(t *testing.T) {
 		t.Fatalf("/run/sshd: %v %v", st, err)
 	}
 }
+
+func TestWriteOwnedKeepsSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "shared")
+	link := filepath.Join(dir, "authorized_keys")
+	if err := os.WriteFile(target, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	old := fsRoot
+	fsRoot = ""
+	defer func() { fsRoot = old }()
+	if err := writeOwned(link, "new\n", 0o600, nil); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("symlink replaced")
+	}
+	if b, _ := os.ReadFile(target); string(b) != "new\n" {
+		t.Fatalf("target = %q", b)
+	}
+}

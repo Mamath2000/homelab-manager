@@ -508,6 +508,12 @@ func writeOwned(p, content string, mode os.FileMode, a *account) error {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
+	// A symlink is written through, never replaced: on a Proxmox node ~/.ssh/authorized_keys points to the
+	// cluster file (/etc/pve/priv), and replacing it makes pve-cluster merge the local copy of every node
+	// back into the shared file at the next start (duplicated keys). pmxcfs owns the target: no chown.
+	if fi, err := os.Lstat(full); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return os.WriteFile(full, []byte(content), mode)
+	}
 	if err := writeFileAtomic(full, []byte(content), mode); err != nil {
 		return err
 	}
