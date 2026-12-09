@@ -245,6 +245,13 @@ export async function replaysJobs(hostId: string) {
   return !!h?.capabilities?.includes('job_replay');
 }
 
+// The ids of a jobs_known message. The agent omits an empty list (omitempty): it then knows of no job, and
+// the lost ones must still be closed. null: not a list, the message is ignored.
+export function knownJobs(jobs: unknown): Set<string> | null {
+  if (jobs === undefined || jobs === null) return new Set();
+  return Array.isArray(jobs) ? new Set(jobs.filter((j): j is string => typeof j === 'string')) : null;
+}
+
 // keep: jobs left running (jobs_known: those the agent knows of, or sent on the current connection).
 export async function failRunningJobs(hostId: string, reason: string, keep: (jobId: string, since: number) => boolean = () => false) {
   for (const [jobId, r] of running) {

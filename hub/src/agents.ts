@@ -9,7 +9,7 @@ import { publish } from './events.js';
 import { hostDto, summarize } from './hostDto.js';
 import { maybeAutoUpdate } from './agentUpdate.js';
 import { recentlyInstalled } from './installed.js';
-import { appendJobLog, createJob, failRunningJobs, finishJob, hasRunningJob, replaysJobs } from './jobs.js';
+import { appendJobLog, createJob, failRunningJobs, finishJob, knownJobs, hasRunningJob, replaysJobs } from './jobs.js';
 import { cleanAutoReport, reconcileAutoUpgrade } from './autoUpgrade.js';
 import { checkHostSetup, onAgentHello } from './setup.js';
 import { refreshLinks } from './pve.js';
@@ -438,9 +438,9 @@ export function registerAgentSocket(app: FastifyInstance) {
             case 'jobs_known':
               // after the results kept during a disconnection: a job sent before this connection that the
               // agent has no record of never reached it
-              if (!Array.isArray(msg.jobs)) return;
               {
-                const known = new Set(msg.jobs.filter((j) => typeof j === 'string'));
+                const known = knownJobs(msg.jobs);
+                if (!known) return;
                 await failRunningJobs(id, "job non reçu par l'agent", (jobId, since) => known.has(jobId) || since >= connectedAt);
                 await dockerRecheck(host._id);
               }
