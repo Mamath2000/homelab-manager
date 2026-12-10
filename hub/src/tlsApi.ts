@@ -1,4 +1,5 @@
 import { Agent, request } from 'node:https';
+import type { IncomingMessage } from 'node:http';
 import { connect, type TLSSocket } from 'node:tls';
 
 // JSON GET on the API of a Proxmox server (PBS, PVE), or of an Omada controller (omada.ts), whose certificate is pinned
@@ -111,6 +112,35 @@ export async function tlsRequest(c: TlsServer, method: 'GET' | 'POST' | 'PUT' | 
     req.on('error', (err) => reject(err instanceof ApiError ? err : new ApiError(err.message, { cause: err })));
     req.end(payload);
   });
+}
+
+// GET whose body is read by the caller (a file download): answers the status and the response stream, whatever the
+// status. The caller reads or destroys the stream; `abort` ends the request (client gone, limit reached).
+export async function tlsOpen(c: TlsServer, url: URL, headers: Record<string, string>, timeoutMs = 30_000) {
+  const pinned = c.fingerprint ? normalizeFingerprint(c.fingerprint) : '';
+  const socket = pinned ? await pinnedSocket(url, c, pinned, timeoutMs) : null;
+  return new Promise<{ status: number; res: IncomingMessage; abort: () => void }>((resolve, reject) => {
+    const req = request(
+      url,
+      { method: 'GET', headers: { ...headers, Accept: '*/*', Connection: 'close' }, timeout: timeoutMs, agent: socket ? oneSocketAgent(socket) : false },
+      (res) => resolve({ status: res.statusCode ?? 0, res, abort: () => req.destroy() }),
+    );
+    req.on('timeout', () => req.destroy(new ApiError(c.unreachable)));
+    req.on('error', (err) => reject(err instanceof ApiError ? err : new ApiError(err.message, { cause: err })));
+    req.end();
+  });
+}
+
+// " : <message>" of an error answer read from a stream (the first KiB is enough).
+export async function streamErrorMessage(res: IncomingMessage) {
+  let body = '';
+  res.setEncoding('utf8');
+  for await (const d of res) {
+    body += d;
+    if (body.length > 4096) break;
+  }
+  res.destroy();
+  return errorMessage(body);
 }
 
 // " : <message>" of an error answer ({"message": …} for the PBS, {"errors": {…}} for PVE), shortened.

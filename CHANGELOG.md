@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Ajouté
+
+- **Explorateur de sauvegarde** (homelab#365) : icône **Explorer** sur les sauvegardes `host` et `ct` (grisée pour une VM). Une fenêtre en lecture seule parcourt le catalogue d'un snapshot lu sur l'API du PBS, sans rien monter : fil d'Ariane, filtre, sélecteurs de snapshot et d'archive, sélection de fichiers dans plusieurs dossiers et téléchargement (un fichier tel quel, plusieurs en zip, 100 fichiers et 100 Mo au plus). Jeton `DatastoreReader` volatil sur le namespace, révoqué à la fermeture ; administrateurs seulement, ouverture et téléchargements au journal d'audit.
+
 ### Modifié
 
 - **Page Mises à jour en matrice paquets × hôtes** : une case par paquet et par hôte, sélection à l'unité, par ligne, par colonne ou par raccourci (**Sécurité partout**, **Tout**, **Aucun**, et un bouton par **site** quand les hôtes à mettre à jour sont répartis sur plusieurs). Synthèse à côté de la matrice (paquets, hôtes concernés, correctifs de sécurité, redémarrages) et barre d'action en bas de l'écran : mise à jour de la sélection ou de ses seuls correctifs de sécurité, avec l'aperçu des cibles dès que plusieurs hôtes sont visés. Sur grand écran, la matrice occupe la hauteur disponible et défile seule ; sur mobile, une carte par paquet. Voir [Page Mises à jour](docs/index.md#page-mises-à-jour). (homelab#235)

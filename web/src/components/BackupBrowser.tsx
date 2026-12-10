@@ -1,0 +1,307 @@
+import { useEffect, useMemo, useState } from 'react';
+import clsx from 'clsx';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { AlertTriangle, ChevronRight, Download, File as FileIcon, Folder, FolderUp, Link2, ListChecks, Lock, Search, X } from 'lucide-react';
+import { BROWSE_MAX_BYTES, BROWSE_MAX_FILES, api, type BrowseEntry, type BrowseOpen, type PbsMountSource } from '../lib/api';
+import { formatBytes } from '../lib/backups';
+import { dateTime } from '../lib/format';
+import { useToast } from '../lib/toast';
+import { Badge, Button, Modal, Spinner } from './ui';
+
+// File explorer of a backup (hub/src/pbsBrowse.ts, #365): browses the catalog of a snapshot read on the PBS, picks
+// files (in several directories) and downloads them: one file as it is, several as a zip. For quick looks (a
+// configuration file, a directory that exists); big volumes go through the mount (PbsMount.tsx).
+
+const join = (dir: string, name: string) => (dir === '/' ? `/${name}` : `${dir}/${name}`);
+const parent = (p: string) => p.replace(/\/[^/]*$/, '') || '/';
+const snapshotDate = (t: number) => dateTime(t * 1000);
+
+interface Picked {
+  size: number;
+}
+
+export function BackupBrowser({ open, groupId, source, onClose }: { open: boolean; groupId: string | null; source: PbsMountSource; onClose: () => void }) {
+  const toast = useToast();
+  const [session, setSession] = useState<BrowseOpen | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const [time, setTime] = useState<number | null>(null);
+  const [archive, setArchive] = useState<string | null>(null);
+  const [path, setPath] = useState('/');
+  const [filter, setFilter] = useState('');
+  const [q, setQ] = useState('');
+  const [picked, setPicked] = useState<Map<string, Picked>>(new Map());
+  const [showPicked, setShowPicked] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // the token of the PBS lives as long as the window: created here, revoked when it closes
+  useEffect(() => {
+    if (!open || !groupId) return;
+    let cancelled = false;
+    let id: string | null = null;
+    setSession(null);
+    setOpenError(null);
+    api
+      .pbsBrowseOpen(source, groupId)
+      .then((r) => {
+        if (cancelled) {
+          api.pbsBrowseClose(r.session).catch(() => {});
+          return;
+        }
+        id = r.session;
+        const snap = r.snapshots.find((s) => s.archives.some((a) => !a.encrypted));
+        const arch = snap?.archives.find((a) => !a.encrypted && a.name === 'root.pxar.didx') ?? snap?.archives.find((a) => !a.encrypted);
+        setSession(r);
+        setTime(snap?.time ?? null);
+        setArchive(arch?.name ?? null);
+        setPath('/');
+        setFilter('');
+        setQ('');
+        setPicked(new Map());
+        setShowPicked(false);
+        setNotice(null);
+      })
+      .catch((err: Error) => !cancelled && setOpenError(err.message));
+    return () => {
+      cancelled = true;
+      if (id) api.pbsBrowseClose(id).catch(() => {});
+    };
+  }, [open, groupId, source]);
+
+  // the filter is sent once typing stops
+  useEffect(() => {
+    const t = setTimeout(() => setQ(filter.trim()), 300);
+    return () => clearTimeout(t);
+  }, [filter]);
+
+  const snapshot = session?.snapshots.find((s) => s.time === time);
+  const list = useQuery({
+    queryKey: ['pbs-browse', session?.session, time, archive, path, q],
+    queryFn: () => api.pbsBrowseList(session!.session, time!, archive!, path, q),
+    enabled: !!session && time != null && !!archive,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+
+  // another snapshot without this directory: back up to the nearest one it has
+  useEffect(() => {
+    if (list.error && path !== '/') {
+      setNotice(`Le dossier ${path} n’existe pas dans ce snapshot : retour à ${parent(path)}.`);
+      setPath(parent(path));
+    }
+  }, [list.error, path]);
+
+  const total = useMemo(() => [...picked.values()].reduce((n, p) => n + p.size, 0), [picked]);
+  const dirs = useMemo(() => new Set([...picked.keys()].map(parent)).size, [picked]);
+  const overFiles = picked.size > BROWSE_MAX_FILES;
+  const overBytes = total > BROWSE_MAX_BYTES;
+
+  const toggle = (e: BrowseEntry) => {
+    const p = join(path, e.name);
+    setPicked((m) => {
+      const n = new Map(m);
+      if (n.has(p)) n.delete(p);
+      else n.set(p, { size: e.size ?? 0 });
+      return n;
+    });
+  };
+
+  const changeSnapshot = (t: number) => {
+    const snap = session?.snapshots.find((s) => s.time === t);
+    setTime(t);
+    setNotice(null);
+    // the archive stays when the new snapshot has it, else the first readable one (the selection is for one archive)
+    if (snap && !snap.archives.some((a) => a.name === archive && !a.encrypted)) {
+      setArchive(snap.archives.find((a) => !a.encrypted)?.name ?? null);
+      setPicked(new Map());
+      setPath('/');
+    }
+  };
+  const changeArchive = (a: string) => {
+    setArchive(a);
+    setPicked(new Map());
+    setPath('/');
+    setNotice(null);
+  };
+
+  const download = async () => {
+    if (!session || time == null || !archive) return;
+    setBusy(true);
+    try {
+      await api.pbsBrowseDownload(session.session, time, archive, [...picked.keys()].sort());
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const data = list.data;
+  const crumbs = path === '/' ? [] : path.slice(1).split('/');
+  const cut = data && data.matched > data.entries.length;
+
+  const pickedPanel = (
+    <div className="flex min-h-0 flex-1 flex-col md:w-80 md:flex-none md:border-l md:border-line">
+      <div className="flex items-center justify-between px-3 py-2 text-[11px] font-medium uppercase tracking-wider text-muted">
+        <span>Sélection · {picked.size} fichier{picked.size > 1 ? 's' : ''} dans {dirs} dossier{dirs > 1 ? 's' : ''}</span>
+        {picked.size > 0 && (
+          <button type="button" className="normal-case underline hover:text-zinc-200" onClick={() => setPicked(new Map())}>
+            Vider
+          </button>
+        )}
+      </div>
+      <ul className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 text-xs">
+        {[...picked.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([p, v]) => (
+          <li key={p} className="flex items-center gap-2 py-1">
+            <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <span className="min-w-0 flex-1 truncate font-mono" title={p}>{p.slice(1)}</span>
+            <span className="shrink-0 text-muted">{formatBytes(v.size)}</span>
+            <button type="button" aria-label={`Retirer ${p}`} className="shrink-0 text-muted hover:text-zinc-200" onClick={() => setPicked((m) => { const n = new Map(m); n.delete(p); return n; })}>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </li>
+        ))}
+        {picked.size === 0 && <li className="py-2 text-muted">Rien de choisi : coche des fichiers, dans n’importe quels dossiers.</li>}
+      </ul>
+      <p className="px-3 pb-3 text-[11px] text-muted">Le zip garde l’arborescence. Au plus {BROWSE_MAX_FILES} fichiers et {formatBytes(BROWSE_MAX_BYTES)} : pour du volumineux, monter le snapshot.</p>
+    </div>
+  );
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      wide="screen"
+      fixed
+      title={
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+          Explorer la sauvegarde
+          {session && <span className="truncate text-xs font-normal text-muted">{session.label} · {session.sourceLabel} › {session.store}{session.ns ? ` › ${session.ns}` : ''}</span>}
+        </span>
+      }
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <span className={clsx('text-xs', overFiles || overBytes ? 'text-amber-300' : 'text-muted')}>
+            {picked.size === 0
+              ? data ? `${data.total} élément${data.total > 1 ? 's' : ''} dans ce dossier` : ''
+              : `${picked.size} sélectionné${picked.size > 1 ? 's' : ''} (${formatBytes(total)}) · ${overFiles ? `${BROWSE_MAX_FILES} fichiers au plus` : overBytes ? `${formatBytes(BROWSE_MAX_BYTES)} au plus` : `limite ${BROWSE_MAX_FILES} fichiers, ${formatBytes(BROWSE_MAX_BYTES)}`}`}
+          </span>
+          <span className="flex items-center gap-2">
+            <Button size="sm" icon={ListChecks} onClick={() => setShowPicked((v) => !v)} className={clsx('md:hidden', showPicked && 'border-emerald-500/60')} disabled={picked.size === 0 && !showPicked}>
+              {showPicked ? 'Retour' : 'Sélection'}
+            </Button>
+            <Button onClick={onClose}>Fermer</Button>
+            <Button variant="primary" icon={Download} loading={busy} disabled={picked.size === 0 || overFiles || overBytes} onClick={download}>
+              Télécharger{picked.size ? ` (${picked.size})` : ''}
+            </Button>
+          </span>
+        </div>
+      }
+    >
+      {openError ? (
+        <p className="flex items-start gap-2 text-sm text-red-400"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{openError}</p>
+      ) : !session ? (
+        <div className="flex items-center gap-2 text-sm text-muted"><Spinner className="h-4 w-4" /> Ouverture : jeton de lecture créé sur le PBS…</div>
+      ) : (
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="flex flex-wrap items-center gap-2 pb-2">
+            <label className="flex items-center gap-2 text-xs text-muted">
+              Snapshot
+              <select className="input h-9 py-0 text-sm" value={time ?? ''} onChange={(e) => changeSnapshot(Number(e.target.value))}>
+                {session.snapshots.map((s) => (
+                  <option key={s.time} value={s.time}>
+                    {snapshotDate(s.time)}
+                    {s.archives.every((a) => a.encrypted) ? ' (chiffré)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {snapshot && (
+              <select className="input h-9 py-0 text-sm" value={archive ?? ''} onChange={(e) => changeArchive(e.target.value)} aria-label="Archive">
+                {snapshot.archives.map((a) => (
+                  <option key={a.name} value={a.name} disabled={a.encrypted}>
+                    {a.name.replace(/\.didx$/, '')}
+                    {a.encrypted ? ' (chiffrée : illisible sans la clé)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+            <label className="relative min-w-40 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+              <input className="input h-9 w-full pl-8 text-sm" placeholder="Filtrer ce dossier…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            </label>
+            <Badge><Lock className="h-3 w-3" /> lecture seule</Badge>
+          </div>
+          <nav className="flex flex-wrap items-center gap-1 border-y border-line py-2 text-xs text-muted" aria-label="Chemin">
+            <button type="button" className={clsx('hover:text-zinc-200', !crumbs.length && 'font-semibold text-zinc-100')} onClick={() => setPath('/')}>racine</button>
+            {crumbs.map((c, i) => (
+              <span key={i} className="flex items-center gap-1">
+                <ChevronRight className="h-3 w-3" />
+                <button type="button" className={clsx('hover:text-zinc-200', i === crumbs.length - 1 && 'font-semibold text-zinc-100')} onClick={() => setPath('/' + crumbs.slice(0, i + 1).join('/'))}>{c}</button>
+              </span>
+            ))}
+          </nav>
+          {notice && <p className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">{notice}</p>}
+          {cut && (
+            <p className="mt-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              Dossier volumineux : {data!.matched} éléments, les {data!.entries.length} premiers sont affichés. Affine avec le filtre ou ouvre un sous-dossier.
+            </p>
+          )}
+          <div className="flex min-h-0 flex-1">
+            <div className={clsx('min-h-0 flex-1 overflow-y-auto', showPicked && 'hidden md:block')}>
+              {list.error && path === '/' ? (
+                <p className="py-4 text-sm text-red-400">{(list.error as Error).message}</p>
+              ) : !data ? (
+                <div className="py-6"><Spinner className="h-4 w-4" /></div>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-panel text-left text-[11px] uppercase tracking-wider text-muted">
+                    <tr>
+                      <th className="py-2 pr-2 font-medium">Nom</th>
+                      <th className="px-2 py-2 text-right font-medium">Taille</th>
+                      <th className="hidden px-2 py-2 font-medium sm:table-cell">Modifié</th>
+                    </tr>
+                  </thead>
+                  <tbody className={clsx(list.isFetching && 'opacity-60')}>
+                    {path !== '/' && (
+                      <tr className="cursor-pointer border-t border-line/60 hover:bg-raised/40" onClick={() => setPath(parent(path))}>
+                        <td className="flex items-center gap-2 py-2 pr-2"><FolderUp className="h-4 w-4 text-muted" /> ..</td>
+                        <td /><td className="hidden sm:table-cell" />
+                      </tr>
+                    )}
+                    {data.entries.map((e) => {
+                      const p = join(path, e.name);
+                      const on = picked.has(p);
+                      return (
+                        <tr
+                          key={e.name}
+                          className={clsx('border-t border-line/60', e.kind === 'dir' || e.kind === 'file' ? 'cursor-pointer hover:bg-raised/40' : 'text-muted', on && 'bg-emerald-500/10')}
+                          onClick={() => (e.kind === 'dir' ? (setPath(p), setFilter(''), setQ('')) : e.kind === 'file' && toggle(e))}
+                        >
+                          <td className="py-2 pr-2">
+                            <span className="flex min-w-0 items-center gap-2">
+                              {e.kind === 'file' ? <input type="checkbox" className="h-4 w-4 shrink-0 accent-emerald-500" checked={on} onChange={() => toggle(e)} onClick={(ev) => ev.stopPropagation()} aria-label={`Choisir ${e.name}`} /> : <span className="w-4 shrink-0" />}
+                              {e.kind === 'dir' ? <Folder className="h-4 w-4 shrink-0 text-sky-400" /> : e.kind === 'link' ? <Link2 className="h-4 w-4 shrink-0" /> : <FileIcon className="h-4 w-4 shrink-0 text-muted" />}
+                              <span className="truncate" title={e.name}>{e.name}</span>
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-2 py-2 text-right text-muted">{e.kind === 'file' ? formatBytes(e.size) : '—'}</td>
+                          <td className="hidden whitespace-nowrap px-2 py-2 text-muted sm:table-cell">{e.mtime ? dateTime(e.mtime * 1000) : ''}</td>
+                        </tr>
+                      );
+                    })}
+                    {data.entries.length === 0 && (
+                      <tr><td colSpan={3} className="py-6 text-center text-xs text-muted">{q ? 'Aucun nom ne correspond au filtre.' : 'Dossier vide.'}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </div>
+            {(showPicked || picked.size > 0) && <div className={clsx('min-h-0', showPicked ? 'flex flex-1 md:flex-none' : 'hidden md:flex')}>{pickedPanel}</div>}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}

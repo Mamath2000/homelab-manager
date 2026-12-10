@@ -50,6 +50,7 @@ Le PBS lancé dans Docker n'a été testé qu'avec l'image `ayufan/proxmox-backu
 | écriture d'un hôte | `host-<hôte>@pbs!backup` | `DatastoreBackup` sur `/datastore/<chaque datastore>/Hosts` | créer des sauvegardes dans le namespace `Hosts`, voir et relire **ses propres** groupes | voir ou relire les groupes des autres hôtes, écrire hors de `Hosts` (namespaces de Proxmox VE) |
 | lecteur (PBS principal) | `homelab@pbs!reader` | `DatastoreReader` sur `/datastore` | lire toutes les sauvegardes du PBS principal : c'est avec lui que le [PBS de secours](#copie-déportée-pbs-de-secours) les tire | écrire, supprimer, modifier quoi que ce soit |
 | montage (volatil) | `homelab-mount@pbs!m<horodatage>` | `DatastoreReader` sur `/datastore/<datastore>/<namespace du groupe>` | lire les sauvegardes de ce namespace, le temps d'un [montage](#monter-une-sauvegarde-lecture-seule) : créé au montage, révoqué au démontage | écrire, supprimer, lire hors de ce namespace ; il n'est jamais conservé par le hub |
+| exploration (volatil) | `homelab-browse@pbs!b<horodatage>` | `DatastoreReader` sur `/datastore/<datastore>/<namespace du groupe>` | lire le catalogue et les fichiers du snapshot ouvert dans l'[explorateur](#explorer-une-sauvegarde), le temps que la fenêtre reste ouverte : créé à l'ouverture, révoqué à la fermeture | écrire, supprimer, lire hors de ce namespace ; son secret reste en mémoire du hub, jamais en base |
 | hub sur le PBS de secours | `homelab@pbs!hub` | `DatastoreBackup` + `DatastoreAudit` sur `/datastore/<datastore cible>`, `RemoteAdmin` sur `/remote` | déclarer l'entrée remote et les sync jobs (dont il est propriétaire), lister les copies et leur état | **supprimer un snapshot**, activer `remove-vanished`, créer un namespace (ni `Datastore.Prune` ni `Datastore.Modify`), toucher aux autres datastores |
 
 Le chemin `{store}` est développé sur chaque datastore présent au moment de la création : après l'ajout d'un datastore, recréer le jeton de l'hôte (le secret est conservé) pour l'étendre.
@@ -204,6 +205,25 @@ Toutes les 15 minutes, et à la fin de chaque copie, le hub relève sur le PBS d
 | en échec | la copie n'est pas à jour **et** le dernier passage a échoué pour cette sauvegarde (ou le PBS de secours a refusé son job). C'est le snapshot présent sur le PBS de secours qui compte : un échec ancien ne maintient plus l'alerte dès que le dernier snapshot vérifié y est |
 
 « En échec » est une alerte, « en retard » un avertissement : ils s'ajoutent à ceux de la sauvegarde. Le détail d'une sauvegarde copiée donne aussi la prochaine série (« prochaine série dans 9 heures »), la copie en cours, ou l'agent hors ligne ou à mettre à jour.
+
+## Explorer une sauvegarde
+
+Pour **retrouver un fichier de configuration** ou **vérifier qu'un dossier existe** dans une sauvegarde, sans rien monter : page Sauvegardes ou fiche de l'hôte (cadre Sauvegardes) › icône **Explorer** sur la ligne de la sauvegarde. Une fenêtre en lecture seule parcourt l'archive `.pxar` d'un snapshot.
+
+- **Sauvegardes de répertoires (`host`) et de conteneurs (`ct`)**. Sur une VM l'icône est grisée (c'est une image disque, pas des fichiers) ; une archive chiffrée est listée mais non sélectionnable (illisible sans sa clé).
+- **Administrateurs seulement**, lecture comprise : le contenu d'une sauvegarde peut contenir des secrets. Le jeton du PBS n'est créé que pendant l'exploration.
+- **Rien n'est monté** : le hub lit le **catalogue** du snapshot (`catalog`) sur l'API du PBS, un petit fichier séparé des données. Lister un dossier est donc rapide même pour une sauvegarde de plusieurs centaines de Go, et changer de snapshot est immédiat.
+- **Navigation** : fil d'Ariane, dossiers d'abord, taille et date de modification, filtre sur le nom dans le dossier courant. Au-delà de 500 éléments dans un dossier, un bandeau l'indique : affiner avec le filtre ou ouvrir un sous-dossier.
+- **Sélecteurs** : snapshot (le dossier courant est conservé s'il existe dans le nouveau snapshot, sinon retour au dossier parent le plus proche) et archive (la sélection est propre à une archive : en changer la vide).
+- **Sélection de fichiers dans plusieurs dossiers** : un panneau à droite (sur mobile, bouton **Sélection**) liste les chemins choisis, avec le nombre de dossiers et la taille totale ; chaque ligne se retire, **Vider** efface tout. Un fichier se télécharge tel quel, plusieurs dans un **zip qui garde l'arborescence**. Si un chemin choisi n'existe pas dans un autre snapshot, le téléchargement le dit et rien n'est envoyé.
+- **Limites** : 100 fichiers et 100 Mo au plus par téléchargement, seuls les fichiers (ni dossiers, ni liens). Pour du volumineux, [monter](#monter-une-sauvegarde-lecture-seule) le snapshot.
+
+### Ce qui se passe
+
+- **Jeton volatil** : à l'ouverture, l'agent du PBS crée `homelab-browse@pbs!b<horodatage>`, `DatastoreReader` sur le seul namespace de la sauvegarde. Il sert au hub seul et reste **en mémoire** ; seul son identifiant est écrit en base, pour pouvoir le révoquer. Il est révoqué à la fermeture de la fenêtre, après **10 minutes d'inactivité**, ou au plus tard à la minute qui suit un redémarrage du hub (un jeton sans exploration ouverte est révoqué par un balayage chaque minute).
+- Au plus **5 explorations ouvertes** en même temps ; chacune appartient au compte qui l'a ouverte.
+- **Journal d'audit** : l'ouverture et chaque téléchargement (archive, snapshot, nombre de fichiers, taille, chemins) sont enregistrés (voir [Journal d'audit](audit-securite.md)).
+- Le zip est produit à la volée, sans compression, et le fichier du PBS passe directement au navigateur sans être gardé sur le hub.
 
 ## Monter une sauvegarde (lecture seule)
 

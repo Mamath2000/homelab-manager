@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import clsx from 'clsx';
-import { DatabaseBackup, DatabaseZap, FolderOpen, History, Pencil, RefreshCw, Search, Trash2, Unlink } from 'lucide-react';
+import { DatabaseBackup, DatabaseZap, FolderOpen, FolderSearch, History, Pencil, RefreshCw, Search, Trash2, Unlink } from 'lucide-react';
 import { BackupOverview } from '../components/BackupOverview';
 import { LastRun } from '../components/BackupStats';
 import { SnapshotsModal } from '../components/BackupSnapshots';
@@ -9,6 +9,7 @@ import { BackupTimeline } from '../components/HostBackups';
 import { BackupJobEditModal, type JobTab } from '../components/ManagedBackups';
 import { DetailPill, OffsiteCell } from '../components/OffsiteCopy';
 import { DbRestoreDialog } from '../components/DbRestore';
+import { BackupBrowser } from '../components/BackupBrowser';
 import { MountBanner, MountDialog } from '../components/PbsMount';
 import { PbsChangesBanner } from '../components/PbsChanges';
 import { HeaderTitle } from '../components/HeaderSlot';
@@ -137,6 +138,7 @@ export function Backups() {
   const [refreshing, setRefreshing] = useState(false);
   const [orphans, setOrphans] = useState(false);
   const [mounting, setMounting] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState<string | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
 
   if (isLoading || !data) return <div className="flex justify-center p-20"><Spinner /></div>;
@@ -327,6 +329,8 @@ export function Backups() {
                                   disabled: !!editDisabled,
                                   onClick: () => setEditing({ host: hostList.find((h) => h.id === g.hostId)!, jobId: g.managed!.jobId }),
                                 },
+                                ...(canManage && g.type === 'vm' ? [{ icon: FolderSearch, title: 'Explorer — impossible : une VM est une image disque, pas des fichiers', disabled: true, onClick: () => {} }] : []),
+                                ...(canMount ? [{ icon: FolderSearch, title: 'Explorer les fichiers d’un snapshot (lecture seule)', onClick: () => setBrowsing(g.id) }] : []),
                                 ...(canMount ? [{
                                   icon: FolderOpen,
                                   title: 'Monter un snapshot de cette sauvegarde en lecture seule',
@@ -452,6 +456,8 @@ export function Backups() {
                                       disabled: !!noEdit(g),
                                       onClick: () => setEditing({ host: hostList.find((h) => h.id === g.hostId)!, jobId: g.managed!.jobId }),
                                     },
+                                    ...(canManage && g.type === 'vm' ? [{ icon: FolderSearch, title: 'Explorer — impossible : une VM est une image disque, pas des fichiers', disabled: true, onClick: () => {} }] : []),
+                                    ...(canMount ? [{ icon: FolderSearch, title: 'Explorer les fichiers d’un snapshot (lecture seule)', onClick: () => setBrowsing(g.id) }] : []),
                                     ...(canMount ? [{
                                       icon: FolderOpen,
                                       title: 'Monter un snapshot de cette sauvegarde en lecture seule',
@@ -544,6 +550,7 @@ export function Backups() {
         </>
       )}
       {data.connected && <OrphansModal data={data} open={orphans} onClose={() => setOrphans(false)} canManage={canManage} />}
+      {canManage && <BackupBrowser open={browsing !== null} groupId={browsing} source={data.connected ? 'main' : 'offsite'} onClose={() => setBrowsing(null)} />}
       {canManage && <MountDialog open={mounting !== null} initialGroupId={mounting} onClose={() => setMounting(null)} />}
       {canManage && <DbRestoreDialog open={restoring !== null} groupId={restoring} onClose={() => setRestoring(null)} />}
       {shownGroup && <SnapshotsModal group={shownGroup} open onClose={() => setHistory(null)} />}
