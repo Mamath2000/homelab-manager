@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.6.0 - 2026-12-10
+
 ### Ajouté
 
 - **Page Disques** : nouvelle entrée **Disques** du menu (après Santé). Elle rassemble les disques physiques, volumes, arrays mdadm et Unraid, clusters et pools Ceph, stockages Proxmox VE et disques des VM et CT de tous les hôtes. En-tête : matrice site × nature colorée par le pire état (un clic filtre la liste) et liste « À surveiller ». Tableau triable sur toutes les colonnes (état, espace utilisé avec les seuils, libre, température, usure ou secteurs réalloués, âge, SMART, RAID / pool) et filtres dans l'adresse de la page. **Vue hiérarchique** : RAID → disques → volumes, Ceph → pool → disques des VM / CT → volumes des hôtes liés, stockage PVE → disques des VM / CT, disque → volumes. Les états reprennent les alertes de la santé (acceptées exclues). Aucune date de remplissage n'est calculée. Agent : disques physiques sous chaque volume (`volumes[].disks`, via `/sys/class/block`), taille, protocole, vitesse de rotation et heures de fonctionnement SMART, disques de chaque OSD Ceph (`ceph osd metadata`). Hub : le relevé Proxmox VE garde les stockages du cluster et les disques des VM et CT, nouvelle route `GET /api/disks`. Les nouveaux liens et colonnes demandent l'agent à jour. Voir [Disques](docs/disques.md). (homelab#369)
