@@ -470,6 +470,14 @@ Pour les sauvegardes faites ailleurs (script ou cron maison, outil tiers…) :
 
 Les sauvegardes image PVE et répertoires ne se rattachent ni ne se détachent à la main.
 
+## Suppression d'un hôte
+
+Supprimer un hôte supprime aussi ses **jobs de sauvegarde**. Les snapshots, eux, restent sur le PBS : la confirmation liste les groupes de l'hôte, qui deviennent des **archives**. Elles figurent dans les orphelines (page Sauvegardes) avec le nom de l'hôte et la date de sa suppression, n'alertent pas, et perdent la mention d'archive si on les rattache à un autre hôte. Leur copie hors site continue, sauf si la case **Arrêter leur copie hors site** est cochée (les copies déjà faites restent). Les sauvegardes qui ne sont pas sur le PBS suivi (Home Assistant, autres stockages Proxmox VE) sortent du suivi.
+
+Le hub demande à l'agent du PBS de supprimer le **jeton** de l'hôte (`host-<hôte>@pbs!backup`). En cas d'échec (agent hors ligne, PBS non relié), l'hôte est supprimé quand même, et le message ainsi que le journal d'audit nomment le jeton à supprimer à la main. Un jeton resté en place n'empêche pas de recréer un hôte du même nom : le hub n'a plus son secret et en génère un nouveau.
+
+Au démarrage, le hub retire les jobs dont l'hôte n'existe plus.
+
 ## Retard
 
 | Source du seuil | Règle |

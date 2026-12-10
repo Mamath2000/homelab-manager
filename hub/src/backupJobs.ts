@@ -555,3 +555,11 @@ export function jobView(j: BackupJobDoc) {
     lastRun: j.lastRun ? { ...j.lastRun, jobId: j.lastRun.jobId ? j.lastRun.jobId.toHexString() : null } : null,
   };
 }
+
+// Jobs left by hosts deleted before their jobs went with them (homelab#380): run at startup.
+export async function purgeOrphanJobs(log?: { info: (o: object, msg: string) => void }) {
+  const orphans = await backupJobs.find({ hostId: { $nin: await hosts.distinct('_id') } }, { projection: { name: 1, store: 1, ns: 1 } }).toArray();
+  if (!orphans.length) return;
+  await backupJobs.deleteMany({ _id: { $in: orphans.map((j) => j._id) } });
+  log?.info({ jobs: orphans.map((j) => `${j.name} (${j.store}/${j.ns})`) }, 'backup jobs of deleted hosts removed');
+}

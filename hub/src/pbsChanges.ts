@@ -24,7 +24,7 @@ import { OFF_PBS_SOURCES, type BackupDoc, type BackupJobDoc, type GuestDoc, type
 
 // --- what changed (pure) ----------------------------------------------------------------------
 
-export type ChangeGroup = Pick<BackupDoc, '_id' | 'store' | 'ns' | 'type' | 'backupId' | 'comment' | 'hostId' | 'source' | 'placeholder' | 'gone' | 'keptGone' | 'staleHours' | 'offsite' | 'lastBackup' | 'count'>;
+export type ChangeGroup = Pick<BackupDoc, '_id' | 'store' | 'ns' | 'type' | 'backupId' | 'comment' | 'hostId' | 'source' | 'placeholder' | 'gone' | 'keptGone' | 'archived' | 'staleHours' | 'offsite' | 'lastBackup' | 'count'>;
 export type ChangeJob = Pick<BackupJobDoc, '_id' | 'hostId' | 'name' | 'store' | 'ns' | 'backupId' | 'plugin'>;
 export type ChangeGuest = Pick<GuestDoc, 'cluster' | 'jobs'>;
 export type ChangeNextcloud = { hostId: ObjectId; plugin: Pick<NextcloudPlugin, 'database' | 'config' | 'users'> };
@@ -140,6 +140,7 @@ export function carriedSet(from: ChangeGroup, to: ChangeGroup, carry: Carry): Pa
   const set: Partial<BackupDoc> = {};
   if (carry.hostId) set.hostId = from.hostId;
   if (carry.staleHours) set.staleHours = from.staleHours;
+  if (from.archived && !to.hostId) set.archived = from.archived;
   if (carry.offsite && from.offsite) {
     // the copies on the secondary are the same (its target group is namespace + type/id): only the job changes
     set.offsite = { ...from.offsite, enabled: true, jobId: syncJobId(to.store, to.ns), error: null, running: null };
@@ -149,7 +150,7 @@ export function carriedSet(from: ChangeGroup, to: ChangeGroup, carry: Carry): Pa
 
 // --- read --------------------------------------------------------------------------------------
 
-const GROUP_FIELDS = { _id: 1, store: 1, ns: 1, type: 1, backupId: 1, comment: 1, hostId: 1, source: 1, placeholder: 1, gone: 1, keptGone: 1, staleHours: 1, offsite: 1, lastBackup: 1, count: 1 } as const;
+const GROUP_FIELDS = { _id: 1, store: 1, ns: 1, type: 1, backupId: 1, comment: 1, hostId: 1, source: 1, placeholder: 1, gone: 1, keptGone: 1, archived: 1, staleHours: 1, offsite: 1, lastBackup: 1, count: 1 } as const;
 
 async function loadChanges(pbs: PbsSettings) {
   const stores = pbsConnected(pbs) && !pbs.pollError ? (pbs.stores ?? []) : [];

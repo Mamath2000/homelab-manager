@@ -4,7 +4,7 @@ import { AgentRequestError, REFRESH_SCOPES, agentRequest, disconnectAgent, isOnl
 import { SERVICE_RE, STACK_RE, findStack, isExternal, isUnmanaged } from '../docker.js';
 import { config } from '../config.js';
 import { randomToken, sha256 } from '../crypto.js';
-import { backups, equipments, healthMetrics, hosts, jobs, parseId, probes } from '../db.js';
+import { backupJobs, backups, equipments, healthMetrics, hosts, jobs, parseId, probes } from '../db.js';
 import { allAlertDays, hostAlertDays } from '../alerts.js';
 import { DOMAINS, evaluateAll, evaluateEquipments } from '../monitoring.js';
 import { publish } from '../events.js';
@@ -15,7 +15,9 @@ import { loadAgentSettings } from '../agentUpdate.js';
 import { createJob, hasRunningJob, jobDto, validPackages } from '../jobs.js';
 import { canCollectDockerLogs, setDockerLogs } from '../dockerLogs.js';
 import { LogServerError } from '../logs.js';
-import { forgetHost } from '../pbs.js';
+import { pollOffsite } from '../offsite.js';
+import { forgetHost, loadPbsSettings } from '../pbs.js';
+import { deletePbsToken } from '../pbsAgent.js';
 import { equipmentProbes, hostProbes } from '../probes.js';
 import { checkHostLinks } from '../catalog.js';
 import { applySetup, canSetup } from '../setup.js';
@@ -186,13 +188,15 @@ export function registerHostRoutes(app: FastifyInstance) {
     },
   );
 
-  app.delete<{ Params: { id: string } }>('/api/hosts/:id', async (req, reply) => {
+  // The host goes with its backup jobs; its groups stay on the PBS, as its archives (stopOffsite: no longer copied).
+  // Its PBS token is revoked when the agent of the PBS can, else said: the deletion never fails for it.
+  app.delete<{ Params: { id: string }; Querystring: { stopOffsite?: boolean } }>('/api/hosts/:id', { schema: { querystring: { type: 'object', properties: { stopOffsite: { type: 'boolean' } } } } }, async (req, reply) => {
     const _id = parseId(req.params.id);
     // its record is what revokes the token of the mount
     if (_id && (await hosts.countDocuments({ _id, pbsMount: { $exists: true } }))) return reply.code(409).send({ error: 'une sauvegarde est montée sur cet hôte : la démonter d’abord' });
     const carried = carrierDeleteError('host', _id ? carriedBy(_id) : []);
     if (carried) return reply.code(409).send({ error: carried });
-    const gone = _id && (await hosts.findOneAndDelete({ _id }, { projection: { name: 1 } }));
+    const gone = _id && (await hosts.findOneAndDelete({ _id }, { projection: { name: 1, pbsCredential: 1 } }));
     if (!gone) return reply.code(404).send({ error: 'host not found' });
     req.auditNote = { target: { kind: 'host', id: req.params.id, name: gone.name } };
     disconnectAgent(req.params.id);
@@ -200,9 +204,27 @@ export function registerHostRoutes(app: FastifyInstance) {
     await healthMetrics.deleteMany({ hostId: _id });
     await probes.deleteMany({ 'subject.kind': 'host', 'subject.id': _id });
     publish('probe.config', {});
-    await forgetHost(_id);
+    await backupJobs.deleteMany({ hostId: _id });
+    const stopped = req.query.stopOffsite ? await backups.updateMany({ hostId: _id, 'offsite.enabled': true }, { $set: { 'offsite.enabled': false } }) : null;
+    await forgetHost(_id, gone.name);
+    if (stopped?.modifiedCount) pollOffsite(req.log).catch(() => {});
+    const tokenId = gone.pbsCredential?.tokenId;
+    let kept: { tokenNotRevoked: string; reason: string } | null = null;
+    // a token another host holds (same name) stays
+    if (tokenId && !(await hosts.countDocuments({ 'pbsCredential.tokenId': tokenId }))) {
+      try {
+        const link = (await loadPbsSettings()).agent;
+        if (!link) throw new Error('PBS non relié à son agent');
+        await deletePbsToken(link, tokenId);
+      } catch (err) {
+        req.log.warn({ err, tokenId }, 'PBS token of a deleted host not revoked');
+        kept = { tokenNotRevoked: tokenId, reason: (err as Error).message };
+        req.auditNote = { ...req.auditNote, details: { pbsTokenNotRevoked: tokenId } };
+      }
+    }
+    publish('backups', {});
     publish('host.deleted', { id: req.params.id });
-    return reply.code(204).send();
+    return kept ?? reply.code(204).send();
   });
 
   // New install command (single-use code, 24 h). The current agent keeps working until the

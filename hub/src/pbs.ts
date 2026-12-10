@@ -316,7 +316,7 @@ export function backupDto(b: BackupDoc, now = Date.now()) {
 
 // Group of no host: just enough to recognise it and attach it from the host page.
 export function orphanDto(b: BackupDoc) {
-  return { id: b._id, store: b.store, ns: b.ns, type: b.type, backupId: b.backupId, comment: b.comment ?? null, lastBackup: b.lastBackup, count: b.count, gone: !!b.gone };
+  return { id: b._id, store: b.store, ns: b.ns, type: b.type, backupId: b.backupId, comment: b.comment ?? null, lastBackup: b.lastBackup, count: b.count, gone: !!b.gone, archived: b.archived ?? null };
 }
 
 type PruneJob = { store: string; ns?: string; disable?: boolean; schedule?: string } & KeepOptions & { 'keep-last'?: number };
@@ -454,11 +454,11 @@ async function doPoll(log?: FastifyBaseLogger) {
   publish('backups', {});
 }
 
-// Groups of a deleted host become orphans; its Home Assistant backups and its archives on the other storages of Proxmox
+// Groups of a deleted host become orphans, marked as its archives; its Home Assistant backups and its archives on the other storages of Proxmox
 // VE are only known through it.
-export async function forgetHost(hostId: HostDoc['_id']) {
+export async function forgetHost(hostId: HostDoc['_id'], name: string) {
   await backups.deleteMany({ hostId, $or: [{ placeholder: true }, { source: { $in: [...OFF_PBS_SOURCES] } }] });
-  await backups.updateMany({ hostId }, { $set: { hostId: null }, $unset: { source: '', pve: '', managed: '' } });
+  await backups.updateMany({ hostId }, { $set: { hostId: null, archived: { host: name, at: Date.now() } }, $unset: { source: '', pve: '', managed: '' } });
 }
 
 export function startPbsPoller(log: FastifyBaseLogger) {

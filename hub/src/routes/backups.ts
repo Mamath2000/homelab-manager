@@ -338,7 +338,7 @@ export function registerBackupRoutes(app: FastifyInstance) {
         }
       }
       if (req.body.staleHours !== undefined) set.staleHours = req.body.staleHours;
-      await backups.updateOne({ _id: b._id }, { $set: set });
+      await backups.updateOne({ _id: b._id }, { $set: set, ...(set.hostId ? { $unset: { archived: '' } } : {}) });
       publish('backups', {});
       return backupDto((await backups.findOne({ _id: b._id }))!);
     },
@@ -366,7 +366,7 @@ export function registerBackupRoutes(app: FastifyInstance) {
       // groups attached by Proxmox VE or written by a job of the hub are left as they are
       const manual = { source: { $exists: false } };
       await backups.updateMany({ ...manual, hostId: _id, _id: { $nin: req.body.ids } }, { $set: { hostId: null } });
-      await backups.updateMany({ ...manual, _id: { $in: req.body.ids } }, { $set: { hostId: _id } });
+      await backups.updateMany({ ...manual, _id: { $in: req.body.ids } }, { $set: { hostId: _id }, $unset: { archived: '' } });
       publish('backups', {});
       return (await backups.find({ hostId: _id }).toArray()).map((b) => backupDto(b));
     },

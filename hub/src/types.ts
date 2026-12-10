@@ -942,6 +942,8 @@ export interface BackupDoc {
   seenAt: Date; // last poll that saw it
   gone?: boolean; // no longer on the PBS
   keptGone?: boolean; // gone with a removed datastore, kept by the admin: not asked again (pbsChanges.ts)
+  // backups of a deleted host, kept: shown as an archive while the group is attached to no host
+  archived?: { host: string; at: number };
   // vzdump: attached by the PVE poll to the host of the guest; managed: written by a backup job of the
   // hub (backupJobs.ts); haos: destination of the Home Assistant backups of a HAOS host, reported by its
   // agent (haBackups.ts, not on the PBS); pve-storage: vzdump archives of the guest of a host on a storage of

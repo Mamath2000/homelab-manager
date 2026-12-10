@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+### Modifié
+
+- **Suppression d'un hôte** : ses jobs de sauvegarde sont supprimés avec lui, et le hub tente de supprimer son jeton PBS. S'il n'y arrive pas (agent du PBS hors ligne, PBS non relié), l'hôte est supprimé quand même et le jeton à supprimer à la main est nommé. La confirmation liste ses sauvegardes sur le PBS, qui restent comme **archives** (page Sauvegardes › Orphelines), et permet d'arrêter leur copie hors site. Les jobs laissés par des hôtes déjà supprimés sont retirés au démarrage du hub. Voir [Suppression d'un hôte](docs/sauvegardes.md#suppression-dun-hôte). (homelab#380)
+
 ## 1.6.0 - 2026-12-10
 
 ### Ajouté

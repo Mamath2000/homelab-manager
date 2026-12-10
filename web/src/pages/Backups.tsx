@@ -32,7 +32,7 @@ function OrphansModal({ data, open, onClose, canManage }: { data: BackupsView; o
   const toast = useToast();
   const [q, setQ] = useState('');
   const needle = q.toLowerCase();
-  const list = data.orphans.filter((o) => !needle || `${o.store}/${o.ns}/${o.type}/${o.backupId} ${o.comment ?? ''}`.toLowerCase().includes(needle));
+  const list = data.orphans.filter((o) => !needle || `${o.store}/${o.ns}/${o.type}/${o.backupId} ${o.comment ?? ''} ${o.archived?.host ?? ''}`.toLowerCase().includes(needle));
   const forget = async (id: string) => {
     try {
       await api.forgetBackup(id);
@@ -70,6 +70,7 @@ function OrphansModal({ data, open, onClose, canManage }: { data: BackupsView; o
                   <td className="td">
                     <div className="text-zinc-100">{groupLabel({ type: o.type, backupId: o.backupId })}</div>
                     {o.comment && <div className="text-xs text-muted">{o.comment}</div>}
+                    {o.archived && <div className="text-xs text-muted">archive de {o.archived.host} (supprimé le {dateTime(o.archived.at)})</div>}
                     {o.gone && <div className="text-xs text-muted">disparue du PBS</div>}
                   </td>
                   <td className="td text-xs text-zinc-300">{o.store}{o.ns ? ` › ${o.ns}` : ''}</td>

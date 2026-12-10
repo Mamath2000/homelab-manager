@@ -332,6 +332,10 @@ function HostDetailPage({ id }: { id: string }) {
   // something to follow: the main PBS, backups of Home Assistant, Proxmox VE clusters
   const backupsOn = !!backupsData && (backupsData.connected || backupsData.groups.length > 0 || backupsData.clusters.length > 0);
   const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [stopOffsite, setStopOffsite] = useState(false);
+  // groups on the PBS that stay after the deletion of the host
+  const archives = (backupsData?.groups ?? []).filter((g) => g.hostId === id && !g.placeholder && g.source !== 'haos' && g.source !== 'pve-storage');
   const [install, setInstall] = useState<InstallInfo | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const tls = useAgentTls();
@@ -879,16 +883,40 @@ function HostDetailPage({ id }: { id: string }) {
         title={`Supprimer ${host.name}`}
         confirmLabel="Supprimer"
         danger
+        loading={removing}
         onConfirm={async () => {
+          setRemoving(true);
           try {
-            await api.deleteHost(host.id);
+            const kept = await api.deleteHost(host.id, stopOffsite);
+            if (kept) toast.error(`${host.name} supprimé, mais le jeton PBS ${kept.tokenNotRevoked} n'a pas pu être supprimé : ${kept.reason}`);
             navigate(`/hosts${listSearch ? `?${listSearch}` : ''}`);
           } catch (err) {
             toast.error((err as Error).message);
+          } finally {
+            setRemoving(false);
           }
         }}
       >
-        L'hôte et son historique seront supprimés et l'agent déconnecté.{' '}
+        {archives.length > 0 && (
+          <div className="mb-3">
+            <p>Ses sauvegardes restent sur le PBS, comme archives (page Sauvegardes › Orphelines) :</p>
+            <ul className="mt-1 max-h-40 overflow-auto rounded-sm border border-line p-2 text-xs text-muted">
+              {archives.map((g) => (
+                <li key={g.id}>
+                  <span className="text-zinc-300">{g.store}{g.ns ? ` › ${g.ns}` : ''} › {g.type}/{g.backupId}</span> · {g.count} snapshot{g.count > 1 ? 's' : ''}, dernier {timeAgo(g.lastBackup)}
+                  {g.offsite?.enabled && ' · copie hors site'}
+                </li>
+              ))}
+            </ul>
+            {archives.some((g) => g.offsite?.enabled) && (
+              <label className="mt-2 flex items-center gap-2">
+                <Checkbox checked={stopOffsite} onChange={setStopOffsite} />
+                Arrêter leur copie hors site (les copies déjà faites restent)
+              </label>
+            )}
+          </div>
+        )}
+        L'hôte, son historique et ses jobs de sauvegarde seront supprimés et l'agent déconnecté.{' '}
         {isHaos(host)
           ? "Pour désinstaller l'agent, supprime l'application Homelab Manager Agent dans Home Assistant."
           : isWindows(host)

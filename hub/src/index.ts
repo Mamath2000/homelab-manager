@@ -9,6 +9,7 @@ import { registerAuth } from './auth.js';
 import { config } from './config.js';
 import { closeDb, connectDb } from './db.js';
 import { prepareStoredSecrets } from './storedSecrets.js';
+import { purgeOrphanJobs } from './backupJobs.js';
 import { migrateGroups } from './catalog.js';
 import { migrateEnabled } from './disconnect.js';
 import { registerSecurityHeaders } from './securityHeaders.js';
@@ -96,6 +97,7 @@ if (config.mfaRequired && !config.webauthnRpId) {
 
 await connectDb();
 await migrateGroups();
+await purgeOrphanJobs(app.log);
 await migrateEnabled();
 await migrateHostRoles();
 await migrateAccessManifest(app.log);

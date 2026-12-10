@@ -1026,6 +1026,8 @@ export interface BackupOrphan {
   lastBackup: number;
   count: number;
   gone: boolean;
+  // kept from a deleted host
+  archived: { host: string; at: number } | null;
 }
 
 // Volume uploaded and time spent by the backups of one day (hub pbsStats.ts)
@@ -2206,7 +2208,9 @@ export const api = {
     request<{ host: Host } & InstallInfo>('POST', '/api/hosts', h),
   // siteId '': no site
   updateHost: (id: string, patch: { name?: string; siteId?: string; tags?: string[]; roaming?: boolean; critical?: boolean; autoSecurityUpdates?: boolean }) => request<Host>('PATCH', `/api/hosts/${id}`, patch),
-  deleteHost: (id: string) => request<void>('DELETE', `/api/hosts/${id}`),
+  // a body only when its PBS token could not be revoked
+  deleteHost: (id: string, stopOffsite = false) =>
+    request<{ tokenNotRevoked: string; reason: string } | undefined>('DELETE', `/api/hosts/${id}${stopOffsite ? '?stopOffsite=true' : ''}`),
   enrollHost: (id: string) => request<InstallInfo>('POST', `/api/hosts/${id}/enroll`),
   revokeHost: (id: string) => request<Host>('POST', `/api/hosts/${id}/revoke`),
   renewHostCert: (id: string) => request<{ notAfter: string }>('POST', `/api/hosts/${id}/cert-renew`),
