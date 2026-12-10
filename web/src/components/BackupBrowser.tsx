@@ -20,7 +20,12 @@ interface Picked {
   size: number;
 }
 
+// mounted only while open: every opening starts from a clean state (and creates its own token)
 export function BackupBrowser({ open, groupId, source, onClose }: { open: boolean; groupId: string | null; source: PbsMountSource; onClose: () => void }) {
+  return open && groupId ? <Explorer key={groupId} groupId={groupId} source={source} onClose={onClose} /> : null;
+}
+
+function Explorer({ groupId, source, onClose }: { groupId: string; source: PbsMountSource; onClose: () => void }) {
   const toast = useToast();
   const [session, setSession] = useState<BrowseOpen | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -31,16 +36,12 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<Map<string, Picked>>(new Map());
   const [showPicked, setShowPicked] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // the token of the PBS lives as long as the window: created here, revoked when it closes
   useEffect(() => {
-    if (!open || !groupId) return;
     let cancelled = false;
     let id: string | null = null;
-    setSession(null);
-    setOpenError(null);
     api
       .pbsBrowseOpen(source, groupId)
       .then((r) => {
@@ -49,24 +50,18 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
           return;
         }
         id = r.session;
-        const snap = r.snapshots.find((s) => s.archives.some((a) => !a.encrypted));
+        const snap = r.snapshots.find((x) => x.archives.some((a) => !a.encrypted));
         const arch = snap?.archives.find((a) => !a.encrypted && a.name === 'root.pxar.didx') ?? snap?.archives.find((a) => !a.encrypted);
         setSession(r);
         setTime(snap?.time ?? null);
         setArchive(arch?.name ?? null);
-        setPath('/');
-        setFilter('');
-        setQ('');
-        setPicked(new Map());
-        setShowPicked(false);
-        setNotice(null);
       })
       .catch((err: Error) => !cancelled && setOpenError(err.message));
     return () => {
       cancelled = true;
       if (id) api.pbsBrowseClose(id).catch(() => {});
     };
-  }, [open, groupId, source]);
+  }, [groupId, source]);
 
   // the filter is sent once typing stops
   useEffect(() => {
@@ -77,19 +72,27 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
   const snapshot = session?.snapshots.find((s) => s.time === time);
   const list = useQuery({
     queryKey: ['pbs-browse', session?.session, time, archive, path, q],
-    queryFn: () => api.pbsBrowseList(session!.session, time!, archive!, path, q),
+    // a directory the snapshot does not have: the nearest parent it has (the answer carries the path really listed)
+    queryFn: async () => {
+      let p = path;
+      for (;;) {
+        try {
+          return await api.pbsBrowseList(session!.session, time!, archive!, p, q);
+        } catch (err) {
+          if (p === '/') throw err;
+          p = parent(p);
+        }
+      }
+    },
     enabled: !!session && time != null && !!archive,
     placeholderData: keepPreviousData,
     retry: false,
   });
 
-  // another snapshot without this directory: back up to the nearest one it has
-  useEffect(() => {
-    if (list.error && path !== '/') {
-      setNotice(`Le dossier ${path} n’existe pas dans ce snapshot : retour à ${parent(path)}.`);
-      setPath(parent(path));
-    }
-  }, [list.error, path]);
+  const data = list.data;
+  // the directory shown: the one asked, or the nearest parent the snapshot has
+  const shown = data?.path ?? path;
+  const notice = data && data.path !== path ? `Le dossier ${path} n’existe pas dans ce snapshot : affichage de ${data.path}.` : null;
 
   const total = useMemo(() => [...picked.values()].reduce((n, p) => n + p.size, 0), [picked]);
   const dirs = useMemo(() => new Set([...picked.keys()].map(parent)).size, [picked]);
@@ -97,7 +100,7 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
   const overBytes = total > BROWSE_MAX_BYTES;
 
   const toggle = (e: BrowseEntry) => {
-    const p = join(path, e.name);
+    const p = join(shown, e.name);
     setPicked((m) => {
       const n = new Map(m);
       if (n.has(p)) n.delete(p);
@@ -109,7 +112,6 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
   const changeSnapshot = (t: number) => {
     const snap = session?.snapshots.find((s) => s.time === t);
     setTime(t);
-    setNotice(null);
     // the archive stays when the new snapshot has it, else the first readable one (the selection is for one archive)
     if (snap && !snap.archives.some((a) => a.name === archive && !a.encrypted)) {
       setArchive(snap.archives.find((a) => !a.encrypted)?.name ?? null);
@@ -121,7 +123,6 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
     setArchive(a);
     setPicked(new Map());
     setPath('/');
-    setNotice(null);
   };
 
   const download = async () => {
@@ -136,8 +137,7 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
     }
   };
 
-  const data = list.data;
-  const crumbs = path === '/' ? [] : path.slice(1).split('/');
+  const crumbs = shown === '/' ? [] : shown.slice(1).split('/');
   const cut = data && data.matched > data.entries.length;
 
   const pickedPanel = (
@@ -169,7 +169,7 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
 
   return (
     <Modal
-      open={open}
+      open
       onClose={onClose}
       wide="screen"
       fixed
@@ -250,7 +250,7 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
           )}
           <div className="flex min-h-0 flex-1">
             <div className={clsx('min-h-0 flex-1 overflow-y-auto', showPicked && 'hidden md:block')}>
-              {list.error && path === '/' ? (
+              {list.error ? (
                 <p className="py-4 text-sm text-red-400">{(list.error as Error).message}</p>
               ) : !data ? (
                 <div className="py-6"><Spinner className="h-4 w-4" /></div>
@@ -264,14 +264,14 @@ export function BackupBrowser({ open, groupId, source, onClose }: { open: boolea
                     </tr>
                   </thead>
                   <tbody className={clsx(list.isFetching && 'opacity-60')}>
-                    {path !== '/' && (
-                      <tr className="cursor-pointer border-t border-line/60 hover:bg-raised/40" onClick={() => setPath(parent(path))}>
+                    {shown !== '/' && (
+                      <tr className="cursor-pointer border-t border-line/60 hover:bg-raised/40" onClick={() => setPath(parent(shown))}>
                         <td className="flex items-center gap-2 py-2 pr-2"><FolderUp className="h-4 w-4 text-muted" /> ..</td>
                         <td /><td className="hidden sm:table-cell" />
                       </tr>
                     )}
                     {data.entries.map((e) => {
-                      const p = join(path, e.name);
+                      const p = join(shown, e.name);
                       const on = picked.has(p);
                       return (
                         <tr
