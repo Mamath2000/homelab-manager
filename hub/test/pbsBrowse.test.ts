@@ -58,7 +58,7 @@ test('zipStream: a valid archive that keeps names and contents', async () => {
 });
 
 test('profiles: the file explorer of a backup is for admins, reads included', () => {
-  for (const [method, route] of [['POST', '/api/pbs-browse'], ['GET', '/api/pbs-browse/:id/list'], ['POST', '/api/pbs-browse/:id/download'], ['DELETE', '/api/pbs-browse/:id']]) {
+  for (const [method, route] of [['POST', '/api/pbs-browse'], ['GET', '/api/pbs-browse/:id/list'], ['POST', '/api/pbs-browse/:id/download'], ['POST', '/api/pbs-browse/:id/check'], ['DELETE', '/api/pbs-browse/:id']]) {
     assert.equal(authorize('admin', method, route), true);
     assert.equal(authorize('operator', method, route), false, `operator ${method} ${route}`);
     assert.equal(authorize('viewer', method, route), false, `viewer ${method} ${route}`);

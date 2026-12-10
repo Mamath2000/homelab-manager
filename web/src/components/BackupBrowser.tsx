@@ -94,9 +94,20 @@ function Explorer({ groupId, source, onClose }: { groupId: string; source: PbsMo
   const shown = data?.path ?? path;
   const notice = data && data.path !== path ? `Le dossier ${path} n’existe pas dans ce snapshot : affichage de ${data.path}.` : null;
 
-  const total = useMemo(() => [...picked.values()].reduce((n, p) => n + p.size, 0), [picked]);
+  // the files chosen, looked up in the snapshot shown: the ones it does not have are flagged (and the sizes there used)
+  const pickedKeys = useMemo(() => [...picked.keys()].sort(), [picked]);
+  const check = useQuery({
+    queryKey: ['pbs-browse-check', session?.session, time, archive, pickedKeys],
+    queryFn: () => api.pbsBrowseCheck(session!.session, time!, archive!, pickedKeys),
+    enabled: !!session && time != null && !!archive && pickedKeys.length > 0,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  const missing = useMemo(() => new Set(check.data?.missing ?? []), [check.data]);
+
+  const total = useMemo(() => [...picked.entries()].reduce((n, [p, v]) => n + (missing.has(p) ? 0 : (check.data?.sizes[p] ?? v.size)), 0), [picked, missing, check.data]);
   const dirs = useMemo(() => new Set([...picked.keys()].map(parent)).size, [picked]);
-  const overFiles = picked.size > BROWSE_MAX_FILES;
+  const overFiles = picked.size - missing.size > BROWSE_MAX_FILES;
   const overBytes = total > BROWSE_MAX_BYTES;
 
   const toggle = (e: BrowseEntry) => {
@@ -150,12 +161,20 @@ function Explorer({ groupId, source, onClose }: { groupId: string; source: PbsMo
           </button>
         )}
       </div>
+      {missing.size > 0 && (
+        <div className="mx-3 mb-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-200">
+          {missing.size} fichier{missing.size > 1 ? 's' : ''} absent{missing.size > 1 ? 's' : ''} de ce snapshot : à retirer pour télécharger, ou changer de snapshot.
+          <button type="button" className="mt-1 block underline hover:text-amber-100" onClick={() => setPicked((m) => new Map([...m].filter(([p]) => !missing.has(p))))}>
+            Retirer les absents
+          </button>
+        </div>
+      )}
       <ul className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 text-xs">
         {[...picked.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([p, v]) => (
-          <li key={p} className="flex items-center gap-2 py-1">
+          <li key={p} className={clsx('flex items-center gap-2 py-1', missing.has(p) && 'text-red-300')}>
             <FileIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
-            <span className="min-w-0 flex-1 truncate font-mono" title={p}>{p.slice(1)}</span>
-            <span className="shrink-0 text-muted">{formatBytes(v.size)}</span>
+            <span className={clsx('min-w-0 flex-1 truncate font-mono', missing.has(p) && 'line-through')} title={missing.has(p) ? `${p} : absent de ce snapshot` : p}>{p.slice(1)}</span>
+            <span className="shrink-0 text-muted">{missing.has(p) ? 'absent' : formatBytes(check.data?.sizes[p] ?? v.size)}</span>
             <button type="button" aria-label={`Retirer ${p}`} className="shrink-0 text-muted hover:text-zinc-200" onClick={() => setPicked((m) => { const n = new Map(m); n.delete(p); return n; })}>
               <X className="h-3.5 w-3.5" />
             </button>
@@ -181,17 +200,17 @@ function Explorer({ groupId, source, onClose }: { groupId: string; source: PbsMo
       }
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <span className={clsx('text-xs', overFiles || overBytes ? 'text-amber-300' : 'text-muted')}>
+          <span className={clsx('text-xs', overFiles || overBytes || missing.size > 0 ? 'text-amber-300' : 'text-muted')}>
             {picked.size === 0
               ? data ? `${data.total} élément${data.total > 1 ? 's' : ''} dans ce dossier` : ''
-              : `${picked.size} sélectionné${picked.size > 1 ? 's' : ''} (${formatBytes(total)}) · ${overFiles ? `${BROWSE_MAX_FILES} fichiers au plus` : overBytes ? `${formatBytes(BROWSE_MAX_BYTES)} au plus` : `limite ${BROWSE_MAX_FILES} fichiers, ${formatBytes(BROWSE_MAX_BYTES)}`}`}
+              : `${picked.size} sélectionné${picked.size > 1 ? 's' : ''} (${formatBytes(total)}) · ${missing.size > 0 ? `${missing.size} absent${missing.size > 1 ? 's' : ''} de ce snapshot` : overFiles ? `${BROWSE_MAX_FILES} fichiers au plus` : overBytes ? `${formatBytes(BROWSE_MAX_BYTES)} au plus` : `limite ${BROWSE_MAX_FILES} fichiers, ${formatBytes(BROWSE_MAX_BYTES)}`}`}
           </span>
           <span className="flex items-center gap-2">
             <Button size="sm" icon={ListChecks} onClick={() => setShowPicked((v) => !v)} className={clsx('md:hidden', showPicked && 'border-emerald-500/60')} disabled={picked.size === 0 && !showPicked}>
               {showPicked ? 'Retour' : 'Sélection'}
             </Button>
             <Button onClick={onClose}>Fermer</Button>
-            <Button variant="primary" icon={Download} loading={busy} disabled={picked.size === 0 || overFiles || overBytes} onClick={download}>
+            <Button variant="primary" icon={Download} loading={busy} disabled={picked.size === 0 || overFiles || overBytes || missing.size > 0} onClick={download}>
               Télécharger{picked.size ? ` (${picked.size})` : ''}
             </Button>
           </span>

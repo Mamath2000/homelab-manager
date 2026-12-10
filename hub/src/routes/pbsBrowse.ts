@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { PbsBrowseError, closeBrowse, downloadFiles, listDir, openBrowse } from '../pbsBrowse.js';
+import { PbsBrowseError, checkPaths, closeBrowse, downloadFiles, listDir, openBrowse } from '../pbsBrowse.js';
 import { PbsMountError, SOURCES } from '../pbsMount.js';
 import type { PbsMountSource } from '../types.js';
 
@@ -73,6 +73,30 @@ export function registerPbsBrowseRoutes(app: FastifyInstance) {
         reply.header('X-Content-Type-Options', 'nosniff');
         if (d.size != null) reply.header('Content-Length', d.size);
         return reply.send(d.stream);
+      } catch (err) {
+        const f = fail(err);
+        return reply.code(f.code).send({ error: f.error });
+      }
+    },
+  );
+
+  // which of the files chosen another snapshot does not have
+  app.post<{ Params: { id: string }; Body: { time: number; archive: string; paths: string[] } }>(
+    '/api/pbs-browse/:id/check',
+    {
+      schema: {
+        params: sessionParam,
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['time', 'archive', 'paths'],
+          properties: { time: { type: 'integer', minimum: 1 }, archive: { type: 'string', maxLength: 128 }, paths: { type: 'array', maxItems: 200, items: { type: 'string', maxLength: 4096 } } },
+        },
+      },
+    },
+    async (req, reply) => {
+      try {
+        return await checkPaths(req.params.id, uid(req), req.body);
       } catch (err) {
         const f = fail(err);
         return reply.code(f.code).send({ error: f.error });

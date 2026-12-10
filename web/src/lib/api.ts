@@ -2385,6 +2385,8 @@ export const api = {
   pbsBrowseOpen: (source: PbsMountSource, groupId: string) => request<BrowseOpen>('POST', '/api/pbs-browse', { source, groupId }),
   pbsBrowseList: (session: string, time: number, archive: string, path: string, q: string) =>
     request<BrowseList>('GET', `/api/pbs-browse/${session}/list?${new URLSearchParams({ time: String(time), archive, path, ...(q ? { q } : {}) })}`),
+  pbsBrowseCheck: (session: string, time: number, archive: string, paths: string[]) =>
+    request<{ missing: string[]; sizes: Record<string, number> }>('POST', `/api/pbs-browse/${session}/check`, { time, archive, paths }),
   pbsBrowseClose: (session: string) => request<void>('DELETE', `/api/pbs-browse/${session}`),
   // the files (one: itself, several: a zip), saved by the browser
   pbsBrowseDownload: async (session: string, time: number, archive: string, paths: string[]) => {

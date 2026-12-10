@@ -248,6 +248,26 @@ export async function* zipStream(files: { name: string; mtime: number | null; op
   yield Buffer.concat([cd, u32(0x06054b50), u16(0), u16(0), u16(central.length), u16(central.length), u32(cd.length), u32(offset), u16(0)]);
 }
 
+// Which of these files the snapshot does not have as files (the directory or the file is gone, or it became a directory
+// or a link), and the size of the ones it has: the window shows it when another snapshot is chosen.
+export async function checkPaths(id: string, userId: string, input: { time: number; archive: string; paths: string[] }) {
+  const s = sessionOf(id, userId);
+  const paths = [...new Set(input.paths.map(cleanPath))];
+  if (paths.length > MAX_FILES * 2) throw new PbsBrowseError('trop de chemins');
+  const dirs = new Map<string, Promise<ApiCatalogEntry[] | null>>();
+  const missing: string[] = [];
+  const sizes: Record<string, number> = {};
+  for (const p of paths) {
+    const dir = path.dirname(p);
+    // a directory the snapshot does not have makes the PBS answer an error: its files are missing
+    if (!dirs.has(dir)) dirs.set(dir, catalog(s, input.time, input.archive, dir).catch(() => null));
+    const e = (await dirs.get(dir)!)?.find((x) => (x.text ?? '') === path.basename(p));
+    if (!e || KINDS[e.type ?? ''] !== 'file') missing.push(p);
+    else sizes[p] = e.size ?? 0;
+  }
+  return { missing, sizes };
+}
+
 export interface BrowseDownload {
   stream: Readable;
   filename: string;
