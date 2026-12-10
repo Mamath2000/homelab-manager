@@ -33,6 +33,16 @@ Interface unique pour administrer les serveurs, VM et LXC du homelab. Un **hub**
 - **Clés d'API** : comptes sans mot de passe et clés nommées (une par service) pour interroger le hub, par exemple depuis Homepage.
 - **Home Assistant** (option) : appareils, alertes et mises à jour publiés via MQTT, avec découverte automatique.
 
+## Page Mises à jour
+
+La page présente les paquets à mettre à jour de tous les hôtes dans une **matrice paquets × hôtes**, correctifs de sécurité (en rouge) d'abord. Le champ de filtre cherche un paquet ou un hôte ; **Sécurité uniquement** et **Masquer les hôtes hors ligne** réduisent la matrice.
+
+- **Sélection** : une case (un paquet sur un hôte), le nom d'une ligne ou d'une colonne par sa case, ou un raccourci : **Sécurité partout**, **Tout**, **Aucun**. Quand les hôtes sont répartis sur plusieurs sites, un bouton par **site** sélectionne toutes les mises à jour de ses hôtes en ligne. Un raccourci remplace la sélection en cours.
+- **Synthèse** : paquets, hôtes concernés, correctifs de sécurité et hôtes à redémarrer ; la liste des hôtes permet aussi de les cocher.
+- **Barre d'action**, en bas de l'écran : **Mettre à jour la sélection** ou **Sécurité seulement**. Dès que plusieurs hôtes sont visés, une confirmation liste les cibles. Un hôte hors ligne n'est pas sélectionnable.
+
+Sur petit écran, la matrice devient une carte par paquet, avec une pastille par hôte.
+
 ## Principes
 
 - **Réseau local uniquement** : rien n'est exposé sur Internet, aucun port à ouvrir sur les hôtes (l'agent se connecte au hub, pas l'inverse).

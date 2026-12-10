@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ArrowUpCircle, ChevronDown, PackageCheck, Search, ShieldAlert } from 'lucide-react';
+import { ArrowUpCircle, ChevronDown, Circle, CircleCheck, CircleMinus, PackageCheck, Search, ShieldAlert } from 'lucide-react';
 import clsx from 'clsx';
 import { RebootTag } from '../components/Reboot';
 import { useToast } from '../lib/toast';
@@ -9,7 +9,7 @@ import { Badge, Button, Checkbox, ConfirmModal, Empty, Panel, Spinner } from '..
 import { api, type Host } from '../lib/api';
 import { useHosts, useSites } from '../lib/queries';
 import { useMe } from '../lib/auth';
-import { siteName } from '../lib/sites';
+import { groupSites, siteName } from '../lib/sites';
 import { cellKey, selectionByHost, updateHosts, updateRows, type UpdateRow } from '../lib/updates';
 
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
@@ -103,6 +103,10 @@ export function Updates() {
   );
   const allKeys = keysOf(rows);
   const secKeys = keysOf(rows.filter((r) => r.security));
+  // one shortcut per site, only when the hosts to update are spread over several
+  const siteShortcuts = groupSites(cols.map((c) => c.host), sites ?? [])
+    .map((g) => ({ id: g.id ?? '', name: g.name, keys: g.hosts.flatMap((h) => keysOf(rows, h.id)) }))
+    .filter((g) => g.keys.length > 0);
 
   const figures = [
     { label: 'paquets à mettre à jour', value: rows.length, cls: 'text-zinc-100' },
@@ -112,7 +116,9 @@ export function Updates() {
   ];
 
   return (
-    <>
+    // large screen: the page is exactly the screen height (minus the top bar and the page padding), the matrix takes what
+    // is left and scrolls on its own; small screen: normal page scroll, the action bar sticks to the bottom
+    <div className="flex min-h-[calc(100dvh-6.5rem)] flex-col lg:h-[calc(100dvh-6.5rem)] lg:min-h-[30rem]">
       <HeaderTitle icon={PackageCheck} title="Mises à jour" />
 
       <div className="mb-4 flex flex-wrap items-center gap-4">
@@ -131,9 +137,9 @@ export function Updates() {
       {rows.length === 0 ? (
         <div className="panel"><Empty icon={PackageCheck} title="Tout est à jour" /></div>
       ) : (
-        <div className="grid min-w-0 items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="mb-3 grid min-w-0 items-start gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch">
           {/* synthesis: first on a small screen, on the right of the matrix on a large one */}
-          <div className="min-w-0 space-y-3 lg:order-2">
+          <div className="min-w-0 space-y-3 lg:order-2 lg:min-h-0 lg:overflow-y-auto">
             <Panel title="À appliquer" icon={ArrowUpCircle}>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {figures.map((f) => (
@@ -170,16 +176,24 @@ export function Updates() {
             </Panel>
           </div>
 
-          <div className="min-w-0 lg:order-1">
+          <div className="min-w-0 lg:order-1 lg:flex lg:min-h-0 lg:flex-col">
             {canWrite && (
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium uppercase tracking-wide text-muted">Sélection</span>
                 {shortcut('Sécurité partout', secKeys)}
                 {shortcut('Tout', allKeys)}
                 {shortcut('Aucun', [])}
+                {siteShortcuts.length > 1 && (
+                  <>
+                    <span className="ml-2 text-xs font-medium uppercase tracking-wide text-muted">Site</span>
+                    {siteShortcuts.map((g) => (
+                      <span key={g.id}>{shortcut(g.name, g.keys)}</span>
+                    ))}
+                  </>
+                )}
               </div>
             )}
-            <div className="panel min-w-0">
+            <div className="panel min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
               {list.length === 0 ? (
                 <Empty icon={PackageCheck} title="Aucun paquet ne correspond" />
               ) : (
@@ -194,7 +208,7 @@ export function Updates() {
       )}
 
       {canWrite && rows.length > 0 && (
-        <div className="sticky bottom-3 z-20 mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-500/40 bg-panel/95 px-4 py-3 shadow-lg backdrop-blur">
+        <div className="sticky bottom-3 z-20 mt-auto flex flex-wrap items-center gap-3 rounded-lg border border-emerald-500/40 bg-panel/95 px-4 py-3 shadow-lg backdrop-blur">
           <div className="min-w-0 flex-1 text-sm text-zinc-200">
             {selStats.cells === 0 ? (
               <span className="text-muted">Cochez des cases, une ligne, une colonne ou un raccourci.</span>
@@ -237,7 +251,7 @@ export function Updates() {
           </ul>
         </ConfirmModal>
       )}
-    </>
+    </div>
   );
 }
 
@@ -257,15 +271,37 @@ const tone = (r: UpdateRow, on: boolean) =>
     : on ? 'bg-amber-500/50 ring-amber-400' : 'bg-amber-500/10 ring-amber-500/35 hover:bg-amber-500/25';
 
 function Cell({ r, on, onClick, disabled }: { r: UpdateRow; on: boolean; onClick: () => void; disabled: boolean }) {
+  const Icon = on ? CircleCheck : Circle;
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onClick}
       aria-pressed={on}
-      className={clsx('flex h-7 w-full items-center justify-center rounded-sm ring-1 ring-inset disabled:cursor-not-allowed disabled:opacity-35', tone(r, on))}
+      aria-label={`${r.name}${r.security ? ' (sécurité)' : ''}`}
+      className={clsx(
+        'flex h-7 w-full items-center justify-center rounded-sm hover:bg-raised disabled:cursor-not-allowed disabled:opacity-35',
+        r.security ? 'text-red-400' : 'text-amber-400',
+      )}
     >
-      <span className={clsx('h-3.5 w-3.5 rounded-[3px] border', on ? 'border-white bg-white/90' : 'border-zinc-500')} />
+      <Icon className={clsx('h-4 w-4', on && (r.security ? 'fill-red-500/30' : 'fill-amber-500/30'))} />
+    </button>
+  );
+}
+
+function ColumnToggle({ checked, indeterminate, onChange, label }: { checked: boolean; indeterminate: boolean; onChange: (v: boolean) => void; label: string }) {
+  const Icon = checked ? CircleCheck : indeterminate ? CircleMinus : Circle;
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={indeterminate ? 'mixed' : checked}
+      aria-label={label}
+      title={label}
+      onClick={() => onChange(!checked)}
+      className={clsx('mt-1 flex h-8 w-full items-center justify-center rounded-sm hover:bg-raised', checked || indeterminate ? 'text-emerald-400' : 'text-zinc-400')}
+    >
+      <Icon className="h-5 w-5" />
     </button>
   );
 }
@@ -277,7 +313,7 @@ function DesktopMatrix({ list, cols, sel, toggle, setMany, keysOf, state, canWri
     { label: 'Autres mises à jour', rows: list.filter((r) => !r.security) },
   ].filter((g) => g.rows.length > 0);
   return (
-    <div className="hidden max-h-[68vh] overflow-auto lg:block">
+    <div className="hidden min-h-0 flex-1 overflow-auto lg:block">
       <table className="border-separate border-spacing-0.5 text-sm">
         <thead>
           <tr>
@@ -287,10 +323,13 @@ function DesktopMatrix({ list, cols, sel, toggle, setMany, keysOf, state, canWri
               const st = state(keys);
               return (
                 <th key={h.id} className="sticky top-0 z-20 w-9 min-w-9 bg-panel pb-1 align-bottom font-normal">
-                  <Link to={`/hosts/${h.id}`} title={h.name} className={clsx('mx-auto block h-24 overflow-hidden whitespace-nowrap text-xs text-zinc-300 [writing-mode:vertical-rl] hover:text-white', 'rotate-180', !h.online && 'line-through opacity-50', st.checked && 'text-emerald-300')}>
-                    {h.name}
-                  </Link>
-                  {canWrite && h.online && <Checkbox checked={st.checked} indeterminate={st.indeterminate} label={`Colonne ${h.name}`} onChange={(c) => setMany(keys, c)} />}
+                  {/* flex wrappers: a vertical-rl link is not centred by mx-auto, the name would drift off its column */}
+                  <div className="flex justify-center">
+                    <Link to={`/hosts/${h.id}`} title={h.name} className={clsx('block h-24 overflow-hidden whitespace-nowrap text-xs text-zinc-300 [writing-mode:vertical-rl] hover:text-white', 'rotate-180', !h.online && 'line-through opacity-50', st.checked && 'text-emerald-300')}>
+                      {h.name}
+                    </Link>
+                  </div>
+                  {canWrite && h.online && <ColumnToggle checked={st.checked} indeterminate={st.indeterminate} label={`Colonne ${h.name}`} onChange={(c) => setMany(keys, c)} />}
                 </th>
               );
             })}

@@ -6,6 +6,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Modifié
 
+- **Page Mises à jour en matrice paquets × hôtes** : une case par paquet et par hôte, sélection à l'unité, par ligne, par colonne ou par raccourci (**Sécurité partout**, **Tout**, **Aucun**, et un bouton par **site** quand les hôtes à mettre à jour sont répartis sur plusieurs). Synthèse à côté de la matrice (paquets, hôtes concernés, correctifs de sécurité, redémarrages) et barre d'action en bas de l'écran : mise à jour de la sélection ou de ses seuls correctifs de sécurité, avec l'aperçu des cibles dès que plusieurs hôtes sont visés. Sur grand écran, la matrice occupe la hauteur disponible et défile seule ; sur mobile, une carte par paquet. Voir [Page Mises à jour](docs/index.md#page-mises-à-jour). (homelab#235)
 - **Suppression d'un hôte** : ses jobs de sauvegarde sont supprimés avec lui, et le hub tente de supprimer son jeton PBS. S'il n'y arrive pas (agent du PBS hors ligne, PBS non relié), l'hôte est supprimé quand même et le jeton à supprimer à la main est nommé. La confirmation liste ses sauvegardes sur le PBS, qui restent comme **archives** (page Sauvegardes › Orphelines), et permet d'arrêter leur copie hors site. Les jobs laissés par des hôtes déjà supprimés sont retirés au démarrage du hub. Voir [Suppression d'un hôte](docs/sauvegardes.md#suppression-dun-hôte). (homelab#380)
 
 ## 1.6.0 - 2026-12-10
