@@ -309,7 +309,7 @@ function ServerTab({ server }: { server: NonNullable<PbsChanges['server']> }) {
       if (sameServer) toast.success('Même serveur : rien d’autre à faire');
       else {
         toast.success(`Nouveau serveur : ${plural(r.hosts.length, 'jeton d’hôte créé', 'jetons d’hôtes créés')}${r.reader ? ', jeton lecteur du PBS de secours créé' : ''}${r.revoked.length ? `, ${plural(r.revoked.length, 'ancien jeton révoqué', 'anciens jetons révoqués')}` : ''}`);
-        if (r.errors.length) toast.error(r.errors.join(' ; '));
+        if (r.errors.length) toast.error(`${r.errors.join(' ; ')}${r.pending ? ' — relancer « Nouveau serveur » une fois la cause corrigée' : ''}`);
       }
       setConfirm(false);
       await qc.invalidateQueries({ queryKey: keys.backups });

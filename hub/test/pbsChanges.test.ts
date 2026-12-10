@@ -102,8 +102,10 @@ test('changes: removed datastores from what the hub still knows of them, nothing
   const c = computeChanges(input);
   assert.deepEqual(c.removedStores, ['ds1', 'ds2', 'ds3', 'ds5']);
   assert.deepEqual(c.moved.map((m) => m.from._id), ['ds3/Hosts/host/web']);
-  // gone in a datastore still there (pruned): vanished, its datastore not removed
-  assert.deepEqual(c.vanished.map((v) => v.group._id), ['ds0/Hosts/host/old', 'ds1/Hosts/host/db']);
+  // gone in a datastore still there (pruned): nothing to decide
+  assert.deepEqual(c.vanished.map((v) => v.group._id), ['ds1/Hosts/host/db']);
+  const pruned = computeChanges({ ...input, groups: [g('ds0', 'old', { gone: true })], jobs: [], nextcloud: [] });
+  assert.equal(pendingCount({ ...pruned, server: null }), 0);
   assert.deepEqual(c.jobs.map((j) => j._id), [jobId]);
   assert.deepEqual(c.nextcloud, [{ hostId: hostB, stores: ['ds5'] }]);
   const none = computeChanges({ ...input, stores: [] });

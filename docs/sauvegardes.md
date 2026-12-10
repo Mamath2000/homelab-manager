@@ -307,7 +307,7 @@ Cette procédure n'est pas testée par Homelab Manager : la valider une premièr
 
 ## Changements du PBS principal
 
-Quand des datastores sont retirés ou fusionnés, ou que le serveur PBS change, la page Sauvegardes affiche le bandeau **Changements du PBS à traiter**. Tous les profils le voient ; seul un administrateur le traite.
+Quand des datastores sont retirés ou fusionnés, ou que le serveur PBS change, la page Sauvegardes affiche le bandeau **Changements du PBS à traiter**. Tous les profils le voient ; seul un administrateur le traite. Une sauvegarde disparue d'un datastore toujours présent (élaguée, VM supprimée) n'y figure pas : son état « disparue du PBS » suffit.
 
 Sans attendre de choix, le hub suspend la copie déportée des sauvegardes disparues (le choix de copie est conservé) et étend les droits des jetons des hôtes à tout datastore ajouté.
 
@@ -324,7 +324,7 @@ Sans attendre de choix, le hub suspend la copie déportée des sauvegardes dispa
 **Serveur changé**, à choisir avant que les droits des jetons ne soient étendus :
 
 - **Même serveur** (déplacé, réinstallé, certificat renouvelé) : rien d'autre à faire.
-- **Nouveau serveur** (après confirmation) : les jetons des hôtes et le jeton lecteur du PBS de secours sont créés sur le nouveau PBS, avec les mêmes identifiants, puis transmis aux agents. Ceux de l'ancien sont révoqués par son agent s'il répond ; sinon ils sont à révoquer à la main. Les anciennes sauvegardes apparaissent ensuite comme déplacées ou disparues.
+- **Nouveau serveur** (après confirmation) : les jetons des hôtes et le jeton lecteur du PBS de secours sont créés sur le nouveau PBS, avec les mêmes identifiants, puis transmis aux agents. Ceux de l'ancien sont révoqués par son agent s'il répond ; sinon ils sont à révoquer à la main. Les sauvegardes d'un datastore absent du nouveau serveur apparaissent ensuite comme déplacées ou disparues. Si un jeton n'a pas pu être créé (agent du PBS hors ligne, par exemple), le changement reste à traiter : relancer **Nouveau serveur** une fois la cause corrigée. Les jetons de l'ancien serveur ne sont révoqués qu'une fois tous les nouveaux créés.
 
 API : `GET` / `POST /api/backups/changes` et `POST /api/settings/pbs/server-change`.
 

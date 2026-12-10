@@ -420,7 +420,7 @@ export function registerBackupRoutes(app: FastifyInstance) {
       if (!(await loadPbsSettings()).serverChange) return reply.code(409).send({ error: 'aucun changement de serveur à traiter' });
       try {
         const report = await resolveServerChange(req.body.sameServer, req.log);
-        req.auditNote = { details: { sameServer: req.body.sameServer, hosts: report.hosts.length, reader: report.reader, revoked: report.revoked.length, errors: report.errors.length } };
+        req.auditNote = { details: { sameServer: req.body.sameServer, hosts: report.hosts.length, reader: report.reader, revoked: report.revoked.length, pending: report.pending, errors: report.errors.length } };
         return report;
       } catch (err) {
         if (err instanceof PbsAgentError) return reply.code(409).send({ error: err.message });

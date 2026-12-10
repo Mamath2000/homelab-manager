@@ -1237,6 +1237,7 @@ export interface PbsServerReport {
   hosts: string[];
   reader: boolean;
   revoked: string[];
+  pending: boolean; // a token not created: to be run again
   errors: string[];
 }
 

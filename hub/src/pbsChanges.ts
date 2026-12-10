@@ -116,7 +116,11 @@ export interface ChangeInput {
 export function computeChanges(i: ChangeInput) {
   if (!i.stores.length) return { removedStores: [] as string[], moved: [] as Moved[], vanished: [] as ReturnType<typeof movedGroups>['vanished'], jobs: [] as ChangeJob[], nextcloud: [] as { hostId: ObjectId; stores: string[] }[], pve: [] as PveOnRemoved[] };
   const stores = new Set(i.stores);
-  const { moved, vanished } = movedGroups(i.groups);
+  // only what a removed datastore left: a group pruned from a datastore still there says so by its own state, and
+  // would keep the banner up as long as it is kept
+  const all = movedGroups(i.groups);
+  const moved = all.moved.filter((m) => !stores.has(m.from.store));
+  const vanished = all.vanished.filter((v) => !stores.has(v.group.store));
   const jobs = i.jobs.filter((j) => !isPluginJob(j) && !stores.has(j.store));
   const nextcloud = i.nextcloud.map((n) => ({ hostId: n.hostId, stores: nextcloudOnRemoved(n.plugin, stores) })).filter((n) => n.stores.length);
   const pve = pveOnRemoved(i.guests, stores);
@@ -349,6 +353,7 @@ export interface ServerReport {
   hosts: string[]; // tokens of the hosts created on the new server
   reader: boolean; // reader token of the secondary created on it
   revoked: string[]; // tokens revoked on the old server
+  pending: boolean; // a token not created: the change is kept, to be run again
   errors: string[];
 }
 
@@ -359,7 +364,7 @@ export interface ServerReport {
 export async function resolveServerChange(sameServer: boolean, log?: FastifyBaseLogger): Promise<ServerReport> {
   const pbs = await loadPbsSettings();
   const change = pbs.serverChange;
-  const report: ServerReport = { hosts: [], reader: false, revoked: [], errors: [] };
+  const report: ServerReport = { hosts: [], reader: false, revoked: [], pending: false, errors: [] };
   if (!change) return report;
   if (sameServer) {
     await settings.updateOne({ _id: 'pbs' }, { $unset: { serverChange: '' } });
@@ -399,8 +404,12 @@ export async function resolveServerChange(sameServer: boolean, log?: FastifyBase
   }
   resealSoon();
 
+  // a token not created: its holder keeps a secret of no use on the new server, so the change stays pending to be
+  // run again; the old tokens are revoked by the run that creates them all
+  report.pending = report.errors.length > 0;
+
   // 3. the old server: its tokens revoked when its agent answers (the monitoring one too)
-  if (old) {
+  if (!report.pending && old) {
     for (const id of [...new Set([change.from.tokenId, ...toRevoke].filter(Boolean))]) {
       try {
         const r = await deletePbsToken(old, id);
@@ -409,17 +418,17 @@ export async function resolveServerChange(sameServer: boolean, log?: FastifyBase
         report.errors.push(`ancien PBS, jeton ${id} non révoqué : ${(err as Error).message}`);
       }
     }
-  } else if (change.from.agent === undefined) {
+  } else if (!report.pending && change.from.agent === undefined) {
     report.errors.push('ancien PBS sans agent connu : ses jetons sont à révoquer à la main');
   }
 
   // the rights of the tokens are those of the new datastores; the agents get their new secret
-  await settings.updateOne({ _id: 'pbs' }, { $unset: { serverChange: '' }, $set: { aclStores: pbs.stores ?? [] } });
+  if (!report.pending) await settings.updateOne({ _id: 'pbs' }, { $unset: { serverChange: '' }, $set: { aclStores: pbs.stores ?? [] } });
   await refreshManaged();
   await syncAll().catch((err) => log?.warn({ err }, 'backup definitions not sent'));
   pollPbs(log).catch(() => {});
   pollOffsite(log).catch(() => {});
   publish('backups', {});
-  log?.info({ hosts: report.hosts.length, reader: report.reader, revoked: report.revoked.length, errors: report.errors.length }, 'main PBS replaced');
+  log?.info({ hosts: report.hosts.length, reader: report.reader, revoked: report.revoked.length, pending: report.pending, errors: report.errors.length }, 'main PBS replaced');
   return report;
 }
