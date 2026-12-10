@@ -18,7 +18,8 @@ Interface unique pour administrer les serveurs, VM et LXC du homelab. Un **hub**
 - **Affichage mobile** (homelab#192 à #204) : sous le point de rupture `md`, les tableaux (Docker, Sauvegardes, Mises à jour, Activité, Comptes) passent en cartes, le détail d'une sauvegarde s'ouvre en fenêtre, la recherche d'hôte est dans l'en-tête, les cibles tactiles font au moins 44 px et les champs 16 px (pas de zoom automatique sur iOS) ; les fenêtres et la frise d'alertes tiennent dans la largeur de l'écran.
 - **Inventaire** : OS, noyau, architecture, virtualisation (LXC, KVM…), IP, uptime, état de connexion en temps réel.
 - **Mises à jour APT** : paquets à mettre à jour, mises à jour de sécurité, paquets bloqués (`hold`), redémarrage requis, ancienneté des listes de paquets.
-- **Actions** : `apt-get update`, mise à jour complète ou de paquets choisis, sur un hôte ou plusieurs à la fois, avec les logs en direct.
+- **Actions** : `apt-get update`, mise à jour de tout ou de paquets choisis (`apt-get upgrade`), sur un hôte ou plusieurs à la fois, avec les logs en direct.
+- **Mise à jour complète** (`apt-get full-upgrade`) : quand des paquets sont retenus par la mise à jour normale, la carte Paquets de l'hôte les liste et la propose, après une confirmation qui montre aussi les paquets qui seraient supprimés. Un hôte à la fois.
 - **Vue par paquet** : voir sur quels hôtes un paquet est en retard et le mettre à jour partout en un clic.
 - **Vérification planifiée** : `apt-get update` automatique toutes les 12 h.
 - **Nettoyage** : paquets inutiles (anciens noyaux, dépendances orphelines) supprimables via `apt autoremove`.

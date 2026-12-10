@@ -305,6 +305,29 @@ Prérequis sur l'hôte qui reçoit la copie (celui qui monte) : **même version 
 
 Cette procédure n'est pas testée par Homelab Manager : la valider une première fois sur une copie sans importance. Restaurer **sur place** (remplacer le cluster en service) reste une opération de maintenance hors de l'outil : serveur arrêté, ancien répertoire de données mis de côté, jamais supprimé avant de s'être assuré que le nouveau démarre.
 
+## Changements du PBS principal
+
+Quand des datastores sont retirés ou fusionnés, ou que le serveur PBS change, la page Sauvegardes affiche le bandeau **Changements du PBS à traiter**. Tous les profils le voient ; seul un administrateur le traite.
+
+Sans attendre de choix, le hub suspend la copie déportée des sauvegardes disparues (le choix de copie est conservé) et étend les droits des jetons des hôtes à tout datastore ajouté.
+
+**Traiter** ouvre une boîte à onglets. Les cases cochées de tous les onglets sont appliquées ensemble.
+
+| Onglet | Contenu | Effet |
+|---|---|---|
+| **Serveur** | l'agent qui administre le PBS ou l'empreinte de son certificat a changé | voir ci-dessous |
+| **Déplacées** | sauvegarde disparue d'un datastore et retrouvée dans **un seul** autre (même namespace, type et identifiant) | l'hôte rattaché à la main, le seuil de retard, la copie déportée et les statistiques passent à la sauvegarde retrouvée, sans rien remplacer de ce qu'elle a déjà ; l'ancienne est oubliée |
+| **Disparues** | sauvegarde sans correspondance, ou avec plusieurs | gardée (signalée) tant qu'on ne coche pas son oubli |
+| **Jobs du hub** | job qui écrit sur un datastore retiré | nouveau datastore à choisir ; refusé si le groupe y est déjà pris |
+| **À corriger ailleurs** | plugin Nextcloud AIO ou job Proxmox VE qui vise un datastore retiré | à modifier dans le plugin ou dans Proxmox VE |
+
+**Serveur changé**, à choisir avant que les droits des jetons ne soient étendus :
+
+- **Même serveur** (déplacé, réinstallé, certificat renouvelé) : rien d'autre à faire.
+- **Nouveau serveur** (après confirmation) : les jetons des hôtes et le jeton lecteur du PBS de secours sont créés sur le nouveau PBS, avec les mêmes identifiants, puis transmis aux agents. Ceux de l'ancien sont révoqués par son agent s'il répond ; sinon ils sont à révoquer à la main. Les anciennes sauvegardes apparaissent ensuite comme déplacées ou disparues.
+
+API : `GET` / `POST /api/backups/changes` et `POST /api/settings/pbs/server-change`.
+
 ## Déconnecter un PBS ou un cluster
 
 Homelab Manager revient à un état **sans** ce serveur : il retire ce qu'il y a créé (ses jetons, l'utilisateur d'un jeton quand il n'en porte plus d'autre, et sur le PBS de secours ses sync jobs `hlm-*` et la remote `hlm-main`) et ses propres données. Il ne supprime **jamais** un snapshot, un groupe, un namespace ou un datastore. Chaque action passe par une confirmation qui liste ce qui part.

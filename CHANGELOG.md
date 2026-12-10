@@ -12,6 +12,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 - **Logs, messages ignorés** : des règles écartent de la lecture des journaux les messages connus pour être bénins, par exemple `EXT4-fs (rbdN): write access unavailable, skipping orphan cleanup` des nœuds Proxmox VE à chaque sauvegarde snapshot d'un CT sur Ceph. Une règle comprend un motif (texte tel qu'écrit, ou expression régulière RE2), une portée facultative (hôtes, applications) et un commentaire obligatoire. Rien n'est supprimé sur le serveur de logs : liste, histogramme, matrice, émetteurs, contexte, direct et erreurs de la fiche d'un hôte écartent ces lignes ; **Afficher les ignorés** les relit. **Ignorer ce message**, sur une ligne, pré-remplit la règle (nombres, dates et identifiants rendus génériques) et compte les lignes visées sur 7 jours pendant la saisie. Le bouton **Ignorés** liste les règles avec leurs lignes sur la période (voir, désactiver, modifier, supprimer). Écriture réservée aux administrateurs, inscrite à l'audit. Routes `GET`/`POST /api/logs/ignore-rules`, `PUT`/`DELETE /api/logs/ignore-rules/:id`, `POST /api/logs/ignore-rules/preview`, paramètres `showIgnored` et `ignoreRule`. Voir [Logs](docs/logs.md#messages-ignorés). (homelab#379)
 
+- **Agent pour Linux ARM 32 bits** (ARMv6 et ARMv7, par exemple un Raspberry Pi Zero W) : nouvelle cible `linux/arm`, signée comme les autres, servie par le hub et reconnue par la commande d'installation. Les sauvegardes PBS restent réservées à amd64. (homelab#374)
+
+- **Mise à jour complète d'un hôte** : la carte Paquets signale les paquets que la mise à jour normale retient et propose **Mise à jour complète** (`apt-get full-upgrade`), avec une confirmation qui liste les paquets retenus et ceux qui seraient supprimés. Un hôte à la fois, jamais en action groupée. Nécessite l'agent à jour (capacité `apt_full_upgrade`).
+
 ### Modifié
 
 - **Jeton de supervision du PBS principal : `homelab@pbs!hub` par défaut** (au lieu de `homelab@pbs!monitor`). Le nom dit à qui appartient le jeton (le hub, comme son jeton `homelab@pbs!hub` sur le PBS de secours) et ne laisse plus croire qu'il peut servir à un outil de supervision tiers (Homepage…) : modifier ce jeton dans l'interface du PBS invalide le secret que garde le hub et coupe le relevé des sauvegardes (« jeton refusé (401) »). Un outil tiers prend son propre jeton. Les installations existantes gardent le jeton enregistré ; pour changer, saisir `homelab@pbs!hub` dans Paramètres › Rôles › PBS principal › Créer le jeton, puis révoquer l'ancien sur le PBS.
@@ -19,6 +23,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 ### Corrigé
 
 - **Nœuds Proxmox : clés SSH dupliquées à chaque redémarrage** : l'agent remplaçait le lien `~/.ssh/authorized_keys` (vers `/etc/pve/priv/authorized_keys`) par un fichier local ; au démarrage, pve-cluster refusionnait la copie de chaque nœud dans le fichier partagé, d'où des clés managées en 4 exemplaires et plus. Un fichier géré qui est un lien symbolique est désormais écrit à travers le lien, sans le remplacer.
+
+- **Tâches jamais reçues par un agent** : une tâche perdue avant d'atteindre l'agent restait « en cours » quand celui-ci n'avait aucune tâche connue à signaler. Elle est désormais close en échec (« job non reçu par l'agent ») à la reconnexion.
+
+- **Page Docker, petits écrans** : les étiquettes et les actions d'un service ne se chevauchent plus.
 
 - **Copie immédiate, journal du PBS de secours** : lancer une copie immédiate ne laisse plus d'erreur `DELETE /config/sync/hlm-adhoc-…: 404 Not Found` dans le journal du PBS de secours. Le job temporaire laissé par un processus précédent n'est supprimé que s'il existe.
 - **Copie déportée d'une sauvegarde disparue du PBS principal** : une sauvegarde disparue (datastore retiré, fusionné ou serveur changé) n'est plus copiée. Son sync job `hlm-*` est retiré du PBS de secours au lieu d'échouer chaque jour (« no such datastore »). Le choix de copie est conservé et repris par la sauvegarde retrouvée (voir Changements du PBS). Le suivi n'affiche plus « copie en retard » pour ces sauvegardes. (homelab#378)

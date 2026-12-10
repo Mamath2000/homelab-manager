@@ -20,7 +20,7 @@ Cette page s'adresse à celles et ceux qui veulent comprendre le fonctionnement 
 └──────────┘                     └─────────┘
 ```
 
-- **`agent/`** (Go, binaire statique d'environ 6 Mo). Il ouvre une connexion WebSocket **sortante** vers le hub, en TLS mutuel (port 3443) et se reconnecte tout seul : le délai entre deux essais part de 1 s et augmente de 20 % à chaque échec, jusqu'à 30 s, avec un aléa de ±20 % pour que les agents ne reviennent pas tous en même temps. Un redémarrage du hub est donc rattrapé en quelques secondes. Il remonte l'état du système et des paquets, et exécute uniquement une liste blanche d'actions (`apt_report`, `apt_update`, `apt_upgrade`). Il n'exécute jamais de commande arbitraire, et les noms de paquets sont validés des deux côtés.
+- **`agent/`** (Go, binaire statique d'environ 6 Mo). Il ouvre une connexion WebSocket **sortante** vers le hub, en TLS mutuel (port 3443) et se reconnecte tout seul : le délai entre deux essais part de 1 s et augmente de 20 % à chaque échec, jusqu'à 30 s, avec un aléa de ±20 % pour que les agents ne reviennent pas tous en même temps. Un redémarrage du hub est donc rattrapé en quelques secondes. Il remonte l'état du système et des paquets, et exécute uniquement une liste blanche d'actions (dont `apt_report`, `apt_update`, `apt_upgrade`, `apt_full_upgrade`). Il n'exécute jamais de commande arbitraire, et les noms de paquets sont validés des deux côtés.
 - **`hub/`** (Node.js, Fastify, TypeScript). Sur le port 3000 : API REST sous `/api`, flux temps réel pour l'UI (Server-Sent Events sur `/api/events`). Sur le port 3443 (TLS, autorité de certification interne) : script d'installation, binaires de l'agent et leurs signatures, enrôlement (`/agent/enroll`), WebSocket des agents (`/agent/ws`).
 - **`web/`** (React, Vite, Tailwind, TanStack Query). Servi par le hub en production.
 
@@ -40,7 +40,7 @@ Cette page s'adresse à celles et ceux qui veulent comprendre le fonctionnement 
 | `POST` | `/api/hosts/:id/enroll` | Nouvelle commande d'installation (annule la précédente) |
 | `POST` | `/api/hosts/:id/revoke` | Révoque l'agent : déconnexion, certificat refusé |
 | `GET` | `/api/hosts/:id/alerts` | Alertes des 30 derniers jours (APT, Docker, sauvegardes) : pire niveau de chaque jour et raisons |
-| `POST` | `/api/hosts/:id/jobs` | Lance `apt_update` / `apt_upgrade` (avec `packages` optionnel), `docker_check`, ou `docker_up` / `docker_stop` / `docker_restart` / `docker_update` avec `stack` (et `service` optionnel) |
+| `POST` | `/api/hosts/:id/jobs` | Lance `apt_update` / `apt_upgrade` (avec `packages` optionnel) / `apt_full_upgrade`, `docker_check`, ou `docker_up` / `docker_stop` / `docker_restart` / `docker_update` avec `stack` (et `service` optionnel) |
 | `GET` | `/api/hosts/:id/stacks/:stack/logs` | Dernières lignes des logs d'une stack (`service`, `tail`) |
 | `GET` | `/api/hosts/:id/stacks/:stack/compose` | Fichiers compose de la stack (`.env` masqué) |
 | `DELETE` | `/api/hosts/:id/stacks/:stack` | Oublie une stack sans conteneur |
@@ -102,9 +102,9 @@ make agent-run CODE=…   # agent local enrôlé avec le code d'une commande d'i
 | `make start` | Build complet puis hub en mode production (UI servie sur le port 3000) ; `PORT=`, `LOG=`, `MONGO_URL=` pour changer |
 | `make lint` | gofmt, go vet, typage du hub, eslint de l'interface |
 | `make test` | Tests unitaires agent + hub |
-| `make agent` | Agent amd64 + arm64 dans `agent/dist` (servi par le hub) ; build de la version de l'agent +1 si ses sources ont changé |
+| `make agent` | Agent (Linux amd64, arm64, arm ; Windows amd64) dans `agent/dist` (servi par le hub) ; build de la version de l'agent +1 si ses sources ont changé |
 | `make agent-minor` / `agent-major` | Version de l'agent X.Y+1.0 / X+1.0.0, puis compile |
-| `make build` | Agent (amd64 + arm64), hub et interface |
+| `make build` | Agent (toutes les cibles), hub et interface |
 | `make check` | lint + test + build : ce que lance la CI |
 | `make audit` | Vulnérabilités connues, bloquant en sévérité élevée : `npm audit` des dépendances livrées (hub, interface), `govulncheck` de l'agent (Linux et Windows) ; la CI le lance avec un scan de secrets (gitleaks) |
 | `make docker-build` | Image locale `homelab-manager:latest` (agents signés si la clé de release est présente) |
@@ -151,15 +151,16 @@ L'agent a sa propre version, `agent/VERSION` (X.Y.Z), indépendante de celle de 
 
 ### Build multi-plateforme de l'agent
 
-L'agent est du Go pur (`CGO_ENABLED=0`, binaire statique) : la cross-compilation ne demande que `GOOS` / `GOARCH`, sans QEMU ni toolchain croisée. Trois cibles, servies par le hub :
+L'agent est du Go pur (`CGO_ENABLED=0`, binaire statique) : la cross-compilation ne demande que `GOOS` / `GOARCH`, sans QEMU ni toolchain croisée. Quatre cibles, servies par le hub :
 
 | Cible | Binaire | Utilisé par |
 | --- | --- | --- |
 | `linux/amd64` | `homelab-agent-linux-amd64` | serveurs, VM, CT Debian/Ubuntu… ; **HAOS sur x86** |
 | `linux/arm64` | `homelab-agent-linux-arm64` | Raspberry Pi, serveurs ARM ; **HAOS sur ARM** |
+| `linux/arm` (`GOARM=6`) | `homelab-agent-linux-arm` | Raspberry Pi en 32 bits (ARMv6 / ARMv7, dont le Zero W) |
 | `windows/amd64` | `homelab-agent-windows-amd64.exe` | hôtes Windows |
 
-**En local** : `make agent` (`agent/build.sh`) compile les trois dans `agent/dist` (avec `agent/dist/VERSION`), sans signature (agents de dév). Pour une seule cible à la main :
+**En local** : `make agent` (`agent/build.sh`) compile les quatre dans `agent/dist` (avec `agent/dist/VERSION`), sans signature (agents de dév). Pour une seule cible à la main :
 
 ```sh
 cd agent && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false \
@@ -168,7 +169,7 @@ cd agent && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs
 
 Pour ajouter une cible : `TARGETS` dans `agent/build.sh` **et** la boucle de compilation du stage `agent` du `Dockerfile` (les deux doivent rester alignés), puis les fichiers à code spécifique à l'OS (`*_unix.go`, `*_windows.go`). `make lint` fait aussi un `go vet` avec `GOOS=windows`.
 
-**En release** : le stage `agent` du `Dockerfile` (`FROM --platform=$BUILDPLATFORM`) compile les trois binaires en natif sur la machine de build, quelle que soit la plateforme de l'image. Il les signe (Ed25519, clé de release en secret BuildKit) et y embarque la clé publique, le plancher de version et l'image client des sauvegardes. Les binaires sont copiés dans `/app/agent` de l'image, **identiques pour l'image amd64 et arm64** : le hub sert tous les binaires, quelle que soit sa propre architecture. L'image du hub, elle, est construite en multi-arch par `docker buildx` (`PLATFORMS=linux/amd64,linux/arm64`, builder `homelab-manager-builder` de type `docker-container`, créé au besoin par `docker-release.sh`).
+**En release** : le stage `agent` du `Dockerfile` (`FROM --platform=$BUILDPLATFORM`) compile les quatre binaires en natif sur la machine de build, quelle que soit la plateforme de l'image. Il les signe (Ed25519, clé de release en secret BuildKit) et y embarque la clé publique, le plancher de version et l'image client des sauvegardes. Les binaires sont copiés dans `/app/agent` de l'image, **identiques pour l'image amd64 et arm64** : le hub sert tous les binaires, quelle que soit sa propre architecture. L'image du hub, elle, est construite en multi-arch par `docker buildx` (`PLATFORMS=linux/amd64,linux/arm64`, builder `homelab-manager-builder` de type `docker-container`, créé au besoin par `docker-release.sh`).
 
 **HAOS** : pas de cible dédiée. L'application Home Assistant embarque le binaire **linux** (amd64 ou arm64 selon l'hôte) récupéré sur le hub, et le dépôt [homelab-manager-haos](https://github.com/Mamath2000/homelab-manager-haos) republie l'application quand l'agent change. `docker-release` lance cette synchro (`gh workflow run sync.yaml`, canal `dev` à chaque release, `prod` à la promotion) ; en cas d'échec, `make -C ../homelab-manager-haos sync CHANNEL=dev|prod`, sinon le cron quotidien la rattrape. L'agent HAOS ne se met pas à jour lui-même (voir [Installation](installation.md#home-assistant-os)).
 
