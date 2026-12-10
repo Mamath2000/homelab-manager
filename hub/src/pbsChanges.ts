@@ -16,7 +16,7 @@ import { OFF_PBS_SOURCES, type BackupDoc, type BackupJobDoc, type GuestDoc, type
 // applies it at once for every item (the dialog of the changes):
 // - a group gone from a datastore and found once elsewhere (same namespace, type, id): its settings carried over to
 //   the group it moved to (host attached by hand, threshold, offsite copy, statistics), the old one forgotten;
-// - a group gone with nowhere to go: kept (its host is warned) or forgotten;
+// - a group gone with nowhere to go: kept (its host is warned, not asked again) or forgotten;
 // - a backup job of the hub on a datastore no longer there: another datastore chosen;
 // - the plugin Nextcloud of a host, a backup job of Proxmox VE on such a datastore: pointed at (changed there);
 // - another server (agent or fingerprint changed): the same one at a new address, or a new one, whose tokens (hosts,
@@ -24,7 +24,7 @@ import { OFF_PBS_SOURCES, type BackupDoc, type BackupJobDoc, type GuestDoc, type
 
 // --- what changed (pure) ----------------------------------------------------------------------
 
-export type ChangeGroup = Pick<BackupDoc, '_id' | 'store' | 'ns' | 'type' | 'backupId' | 'comment' | 'hostId' | 'source' | 'placeholder' | 'gone' | 'staleHours' | 'offsite' | 'lastBackup' | 'count'>;
+export type ChangeGroup = Pick<BackupDoc, '_id' | 'store' | 'ns' | 'type' | 'backupId' | 'comment' | 'hostId' | 'source' | 'placeholder' | 'gone' | 'keptGone' | 'staleHours' | 'offsite' | 'lastBackup' | 'count'>;
 export type ChangeJob = Pick<BackupJobDoc, '_id' | 'hostId' | 'name' | 'store' | 'ns' | 'backupId' | 'plugin'>;
 export type ChangeGuest = Pick<GuestDoc, 'cluster' | 'jobs'>;
 export type ChangeNextcloud = { hostId: ObjectId; plugin: Pick<NextcloudPlugin, 'database' | 'config' | 'users'> };
@@ -120,13 +120,13 @@ export function computeChanges(i: ChangeInput) {
   // would keep the banner up as long as it is kept
   const all = movedGroups(i.groups);
   const moved = all.moved.filter((m) => !stores.has(m.from.store));
-  const vanished = all.vanished.filter((v) => !stores.has(v.group.store));
+  const vanished = all.vanished.filter((v) => !v.group.keptGone && !stores.has(v.group.store));
   const jobs = i.jobs.filter((j) => !isPluginJob(j) && !stores.has(j.store));
   const nextcloud = i.nextcloud.map((n) => ({ hostId: n.hostId, stores: nextcloudOnRemoved(n.plugin, stores) })).filter((n) => n.stores.length);
   const pve = pveOnRemoved(i.guests, stores);
   // datastores the hub still knows something of
   const removed = new Set<string>();
-  for (const g of i.groups) if (g.gone && onPbs(g) && !stores.has(g.store)) removed.add(g.store);
+  for (const g of i.groups) if (g.gone && !g.keptGone && onPbs(g) && !stores.has(g.store)) removed.add(g.store);
   for (const j of jobs) removed.add(j.store);
   for (const n of nextcloud) n.stores.forEach((s) => removed.add(s));
   for (const p of pve) removed.add(p.store);
@@ -149,7 +149,7 @@ export function carriedSet(from: ChangeGroup, to: ChangeGroup, carry: Carry): Pa
 
 // --- read --------------------------------------------------------------------------------------
 
-const GROUP_FIELDS = { _id: 1, store: 1, ns: 1, type: 1, backupId: 1, comment: 1, hostId: 1, source: 1, placeholder: 1, gone: 1, staleHours: 1, offsite: 1, lastBackup: 1, count: 1 } as const;
+const GROUP_FIELDS = { _id: 1, store: 1, ns: 1, type: 1, backupId: 1, comment: 1, hostId: 1, source: 1, placeholder: 1, gone: 1, keptGone: 1, staleHours: 1, offsite: 1, lastBackup: 1, count: 1 } as const;
 
 async function loadChanges(pbs: PbsSettings) {
   const stores = pbsConnected(pbs) && !pbs.pollError ? (pbs.stores ?? []) : [];
@@ -228,12 +228,14 @@ export const pendingCount = (v: Pick<ChangesView, 'server' | 'moved' | 'vanished
 export interface ApplyBody {
   move?: string[]; // ids of moved groups (the old ones): their settings carried over, then forgotten
   forget?: string[]; // ids of gone groups to forget
+  keep?: string[]; // ids of gone groups to keep: not asked again
   jobs?: { id: string; store: string }[]; // backup jobs of the hub to point at another datastore
 }
 
 export interface ApplyReport {
   moved: number;
   forgotten: number;
+  kept: number;
   jobs: number;
   errors: string[];
 }
@@ -241,7 +243,7 @@ export interface ApplyReport {
 export async function applyChanges(body: ApplyBody, log?: FastifyBaseLogger): Promise<ApplyReport> {
   const pbs = await loadPbsSettings();
   const c = await loadChanges(pbs);
-  const report: ApplyReport = { moved: 0, forgotten: 0, jobs: 0, errors: [] };
+  const report: ApplyReport = { moved: 0, forgotten: 0, kept: 0, jobs: 0, errors: [] };
 
   // 1. moved groups: what the old one had goes to the new one, its statistics too, then it is forgotten
   const want = new Set(body.move ?? []);
@@ -257,6 +259,10 @@ export async function applyChanges(body: ApplyBody, log?: FastifyBaseLogger): Pr
   // 2. gone groups forgotten (never one still on the PBS)
   const forget = (body.forget ?? []).filter((id) => !want.has(id));
   if (forget.length) report.forgotten = (await backups.deleteMany({ _id: { $in: forget }, gone: true })).deletedCount;
+
+  // gone groups kept: out of the changes, still said gone on their host
+  const keep = (body.keep ?? []).filter((id) => !want.has(id) && !forget.includes(id));
+  if (keep.length) report.kept = (await backups.updateMany({ _id: { $in: keep }, gone: true }, { $set: { keptGone: true } })).modifiedCount;
 
   // 3. backup jobs of the hub pointed at a datastore of the PBS: the group they write must be free there
   const stores = new Set(pbs.stores ?? []);

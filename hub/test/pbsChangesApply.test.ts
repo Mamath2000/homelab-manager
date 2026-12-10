@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
 import { Db, MongoClient, ObjectId } from 'mongodb';
 import { connectDb } from '../src/db.js';
-import { applyChanges, resolveServerChange } from '../src/pbsChanges.js';
+import { applyChanges, changesView, pendingCount, resolveServerChange } from '../src/pbsChanges.js';
 
 // In-memory stand-in for MongoDB: only the filters and updates the code under test uses (#378).
 type Doc = Record<string, any>;
@@ -36,8 +36,9 @@ const collection = (name: string) => ({
     return { modifiedCount: d ? 1 : 0 };
   },
   updateMany: async (f: Doc, u: Doc) => {
-    for (const d of docs(name).filter((x) => matches(x, f))) if (!Array.isArray(u)) update(d, u);
-    return {};
+    const found = docs(name).filter((x) => matches(x, f));
+    if (!Array.isArray(u)) for (const d of found) update(d, u);
+    return { modifiedCount: found.length };
   },
   deleteOne: async (f: Doc) => {
     const i = docs(name).findIndex((d) => matches(d, f));
@@ -83,12 +84,24 @@ test('apply: a moved group hands over its settings and statistics, the chosen go
   );
   docs('backupStats').push({ _id: 'task', groupId: 'ds3/Hosts/host/web' });
   const report = await applyChanges({ move: ['ds3/Hosts/host/web'], forget: ['ds3/Hosts/host/db'] });
-  assert.deepEqual(report, { moved: 1, forgotten: 1, jobs: 0, errors: [] });
+  assert.deepEqual(report, { moved: 1, forgotten: 1, kept: 0, jobs: 0, errors: [] });
   assert.deepEqual(docs('backups').map((b) => b._id).sort(), ['ds0/Hosts/host/web', 'ds3/Hosts/host/kept']);
   const moved = docs('backups').find((b) => b._id === 'ds0/Hosts/host/web')!;
   assert.equal(moved.hostId, hostId);
   assert.equal(moved.staleHours, 48);
   assert.equal(docs('backupStats')[0].groupId, 'ds0/Hosts/host/web');
+});
+
+test('apply: a gone group that is kept is not asked again', async () => {
+  docs('settings').push({ ...connected, tokenSecret: 'secret', pollError: null });
+  docs('backups').push(group('ds3', 'old', { gone: true }), group('ds0', 'web'));
+  assert.equal(pendingCount(await changesView()), 1);
+  const report = await applyChanges({ keep: ['ds3/Hosts/host/old', 'ds0/Hosts/host/web'] });
+  assert.equal(report.kept, 1); // only a gone one
+  const view = await changesView();
+  assert.equal(pendingCount(view), 0);
+  assert.deepEqual(view.removedStores, []);
+  assert.equal(docs('backups').length, 2);
 });
 
 const agent = (id: ObjectId) => ({ hostId: id.toHexString(), mode: 'native' });

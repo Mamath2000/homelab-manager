@@ -86,19 +86,21 @@ function PbsChangesDialog({ open, onClose, data }: { open: boolean; onClose: () 
   // asked, a datastore per job (the only one left when there is just one)
   const [move, setMove] = useState<Set<string>>(() => new Set(data.moved.map((m) => m.id)));
   const [forget, setForget] = useState<Set<string>>(() => new Set());
+  const [keep, setKeep] = useState<Set<string>>(() => new Set());
   const [targets, setTargets] = useState<Record<string, string>>(() => Object.fromEntries(data.jobs.map((j) => [j.id, data.stores.length === 1 ? data.stores[0] : ''])));
 
   const [busy, setBusy] = useState(false);
   const jobs = data.jobs.filter((j) => targets[j.id]);
   const moves = data.moved.filter((m) => move.has(m.id));
   const forgets = data.vanished.filter((v) => forget.has(v.id));
-  const nothing = !moves.length && !forgets.length && !jobs.length;
+  const keeps = data.vanished.filter((v) => keep.has(v.id) && !forget.has(v.id));
+  const nothing = !moves.length && !forgets.length && !keeps.length && !jobs.length;
 
   const apply = async () => {
     setBusy(true);
     try {
-      const r = await api.applyPbsChanges({ move: moves.map((m) => m.id), forget: forgets.map((v) => v.id), jobs: jobs.map((j) => ({ id: j.id, store: targets[j.id] })) });
-      const done = [r.moved && plural(r.moved, 'sauvegarde reprise', 'sauvegardes reprises'), r.forgotten && plural(r.forgotten, 'sauvegarde oubliée', 'sauvegardes oubliées'), r.jobs && plural(r.jobs, 'job redirigé', 'jobs redirigés')].filter(Boolean);
+      const r = await api.applyPbsChanges({ move: moves.map((m) => m.id), forget: forgets.map((v) => v.id), keep: keeps.map((v) => v.id), jobs: jobs.map((j) => ({ id: j.id, store: targets[j.id] })) });
+      const done = [r.moved && plural(r.moved, 'sauvegarde reprise', 'sauvegardes reprises'), r.forgotten && plural(r.forgotten, 'sauvegarde oubliée', 'sauvegardes oubliées'), r.kept && plural(r.kept, 'sauvegarde gardée', 'sauvegardes gardées'), r.jobs && plural(r.jobs, 'job redirigé', 'jobs redirigés')].filter(Boolean);
       if (done.length) toast.success(done.join(', '));
       if (r.errors.length) toast.error(`Non appliqué : ${r.errors.join(' ; ')}`);
       await qc.invalidateQueries({ queryKey: keys.backups });
@@ -116,7 +118,7 @@ function PbsChangesDialog({ open, onClose, data }: { open: boolean; onClose: () 
     else next.delete(id);
     return next;
   };
-  const choice = [moves.length && plural(moves.length, 'reprise'), forgets.length && plural(forgets.length, 'oubli'), jobs.length && plural(jobs.length, 'job redirigé', 'jobs redirigés')].filter(Boolean).join(' · ');
+  const choice = [moves.length && plural(moves.length, 'reprise'), forgets.length && plural(forgets.length, 'oubli'), keeps.length && plural(keeps.length, 'gardée'), jobs.length && plural(jobs.length, 'job redirigé', 'jobs redirigés')].filter(Boolean).join(' · ');
 
   return (
     <Modal
@@ -159,11 +161,14 @@ function PbsChangesDialog({ open, onClose, data }: { open: boolean; onClose: () 
           )}
           {tab === 'vanished' && (
             <ChoiceTable
-              intro="Plus sur le PBS et retrouvées nulle part (ou à plusieurs endroits : à rattacher à la main). Gardées, elles restent signalées sur leur hôte ; cochées, elles sont oubliées du hub (rien n’est supprimé sur le PBS)."
+              intro="Plus sur le PBS et retrouvées nulle part (ou à plusieurs endroits : à rattacher à la main). Cochées à gauche, elles sont oubliées du hub (rien n’est supprimé sur le PBS). « Garder » : elles restent signalées sur leur hôte et ne sont plus proposées ici."
               all={data.vanished.map((v) => v.id)}
               selected={forget}
-              onChange={setForget}
-              head={['Sauvegarde', 'Datastore', 'Dernière']}
+              onChange={(s) => {
+                setForget(s);
+                setKeep((k) => new Set([...k].filter((id) => !s.has(id))));
+              }}
+              head={['Sauvegarde', 'Datastore', 'Dernière', 'Garder']}
               allLabel="Tout oublier"
               rows={data.vanished.map((v) => ({
                 id: v.id,
@@ -171,9 +176,21 @@ function PbsChangesDialog({ open, onClose, data }: { open: boolean; onClose: () 
                   <Label key="l" label={v.label} host={v.host?.name} note={v.candidates > 1 ? `${v.candidates} correspondances : rattacher à la main` : undefined} />,
                   <span key="s" className="text-xs text-zinc-300">{where(v.store, v.ns)}{v.storeRemoved && <span className="text-amber-400"> (retiré)</span>}</span>,
                   <span key="d" className="text-xs text-muted">{v.lastBackup ? timeAgo(v.lastBackup) : '—'}</span>,
+                  <Checkbox
+                    key="k"
+                    checked={keep.has(v.id)}
+                    onChange={(on) => {
+                      setKeep((s) => toggle(s, v.id, on));
+                      if (on) setForget((s) => toggle(s, v.id, false));
+                    }}
+                    label={`Garder ${v.label}`}
+                  />,
                 ],
               }))}
-              toggle={(id, on) => setForget((s) => toggle(s, id, on))}
+              toggle={(id, on) => {
+                setForget((s) => toggle(s, id, on));
+                if (on) setKeep((s) => toggle(s, id, false));
+              }}
             />
           )}
           {tab === 'jobs' && (

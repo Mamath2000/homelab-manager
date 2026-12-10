@@ -430,7 +430,7 @@ async function doPoll(log?: FastifyBaseLogger) {
     for (const g of found) {
       await backups.updateOne(
         { _id: g._id },
-        { $set: { ...g, retention: retention(g.store, g.ns), seenAt: now }, $setOnInsert: { hostId: null }, $unset: { gone: '', placeholder: '', ...(!g.comment && { comment: '' }) } },
+        { $set: { ...g, retention: retention(g.store, g.ns), seenAt: now }, $setOnInsert: { hostId: null }, $unset: { gone: '', keptGone: '', placeholder: '', ...(!g.comment && { comment: '' }) } },
         { upsert: true },
       );
     }

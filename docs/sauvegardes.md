@@ -317,7 +317,7 @@ Sans attendre de choix, le hub suspend la copie déportée des sauvegardes dispa
 |---|---|---|
 | **Serveur** | l'agent qui administre le PBS ou l'empreinte de son certificat a changé | voir ci-dessous |
 | **Déplacées** | sauvegarde disparue d'un datastore et retrouvée dans **un seul** autre (même namespace, type et identifiant) | l'hôte rattaché à la main, le seuil de retard, la copie déportée et les statistiques passent à la sauvegarde retrouvée, sans rien remplacer de ce qu'elle a déjà ; l'ancienne est oubliée |
-| **Disparues** | sauvegarde sans correspondance, ou avec plusieurs | gardée (signalée) tant qu'on ne coche pas son oubli |
+| **Disparues** | sauvegarde sans correspondance, ou avec plusieurs | **Garder** : elle reste signalée « disparue du PBS » et n'est plus proposée ; cochée à gauche : oubliée du hub ; sans choix, elle reste à traiter |
 | **Jobs du hub** | job qui écrit sur un datastore retiré | nouveau datastore à choisir ; refusé si le groupe y est déjà pris |
 | **À corriger ailleurs** | plugin Nextcloud AIO ou job Proxmox VE qui vise un datastore retiré | à modifier dans le plugin ou dans Proxmox VE |
 

@@ -1225,11 +1225,13 @@ export interface PbsChanges {
 export interface PbsChangesApply {
   move?: string[];
   forget?: string[];
+  keep?: string[];
   jobs?: { id: string; store: string }[];
 }
 export interface PbsChangesReport {
   moved: number;
   forgotten: number;
+  kept: number;
   jobs: number;
   errors: string[];
 }

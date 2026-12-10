@@ -395,6 +395,7 @@ export function registerBackupRoutes(app: FastifyInstance) {
           properties: {
             move: idList,
             forget: idList,
+            keep: idList,
             jobs: {
               type: 'array',
               maxItems: 500,
@@ -406,7 +407,7 @@ export function registerBackupRoutes(app: FastifyInstance) {
     },
     async (req) => {
       const report = await applyChanges(req.body, req.log);
-      req.auditNote = { details: { moved: report.moved, forgotten: report.forgotten, jobs: report.jobs, errors: report.errors.length } };
+      req.auditNote = { details: { moved: report.moved, forgotten: report.forgotten, kept: report.kept, jobs: report.jobs, errors: report.errors.length } };
       return report;
     },
   );

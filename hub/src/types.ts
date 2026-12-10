@@ -941,6 +941,7 @@ export interface BackupDoc {
   retention?: number | null; // finest period kept by the prune policy (ms)
   seenAt: Date; // last poll that saw it
   gone?: boolean; // no longer on the PBS
+  keptGone?: boolean; // gone with a removed datastore, kept by the admin: not asked again (pbsChanges.ts)
   // vzdump: attached by the PVE poll to the host of the guest; managed: written by a backup job of the
   // hub (backupJobs.ts); haos: destination of the Home Assistant backups of a HAOS host, reported by its
   // agent (haBackups.ts, not on the PBS); pve-storage: vzdump archives of the guest of a host on a storage of
