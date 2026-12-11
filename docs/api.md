@@ -19,9 +19,8 @@ curl -H "Authorization: Bearer hm_…" http://HUB:PORT/api/summary
 
 ## `GET /api/summary`
 
-Compteurs à plat du homelab, prévus pour un tableau de bord. Mêmes règles que l'appareil *Homelab Manager* de
-[Home Assistant](home-assistant.md#homelab-manager) : les hôtes au niveau *Aucun* dans Home Assistant ne sont pas comptés, un hôte
-itinérant n'est pas « hors ligne » quand il est absent. Tous les profils peuvent le lire.
+Compteurs à plat du homelab, prévus pour un tableau de bord : un hôte itinérant n'est pas « hors ligne » quand il est
+absent. Tous les profils peuvent le lire.
 
 | Champ | Contenu |
 |---|---|

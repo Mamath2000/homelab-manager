@@ -91,11 +91,11 @@ Un rôle porte un nom (l'identifiant que les sondes citent), le schéma (`mqtt:/
 
 ## Alertes et statuts
 
-Le domaine **Services** de l'hôte compte un élément par sonde. Une sonde hors service est une **alerte** (rouge) sur l'hôte et son site, avec la raison (« connexion refusée », « mot-clé absent de la réponse »…). Elle est comptée dans `alerts` et `critical` de [`/api/summary`](api.md#get-apisummary) et remonte sur le problème de l'hôte dans [Home Assistant](home-assistant.md#sondes-de-service).
+Le domaine **Services** de l'hôte compte un élément par sonde. Une sonde hors service est une **alerte** (rouge) sur l'hôte et son site, avec la raison (« connexion refusée », « mot-clé absent de la réponse »…). Elle est comptée dans `alerts` et `critical` de [`/api/summary`](api.md#get-apisummary) et remonte sur le problème de l'hôte dans [Home Assistant](home-assistant.md#sondes-et-équipements).
 
 ## Home Assistant
 
-La catégorie **Sondes** crée une entité par sonde, sur l'appareil de l'hôte ou, pour une sonde rattachée à une stack, sur l'appareil de cette stack. Voir [Home Assistant](home-assistant.md#sondes-de-service).
+Les sondes n'ont pas d'entité dans Home Assistant : seules leurs alertes remontent. Voir [Home Assistant](home-assistant.md#sondes-et-équipements).
 
 ## API
 

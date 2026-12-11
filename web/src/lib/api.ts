@@ -777,11 +777,27 @@ export interface AccountSecret {
   apiKey?: string;
 }
 
-export type HaLevel = 'minimal' | 'standard' | 'full';
-export type HaSection = 'counters' | 'tops' | 'equipments' | 'apt' | 'docker' | 'ups' | 'backup' | 'probes' | 'sessions' | 'actions' | 'diagnostics';
-export interface HaDetail {
-  level: HaLevel | 'custom';
-  sections: HaSection[];
+// What a home-assistant role publishes (homelab#448), see hub/src/homeassistant/publication.ts
+export type HaLine = 'apt' | 'docker' | 'backup';
+export type HaLineMode = 'none' | 'summary' | 'hosts';
+export type HaRoleMode = 'alerts' | 'devices';
+export interface HaRolePublication {
+  id: string;
+  mode: HaRoleMode;
+  sensors: boolean; // CPU / memory of the Omada devices
+}
+export interface HaPublication {
+  tops: boolean;
+  lines: Record<HaLine, HaLineMode>;
+  actions: { apt: boolean; docker: boolean };
+  options: { ups: boolean; sessions: boolean; diagnostics: boolean; agentUpdate: boolean };
+  roles: HaRolePublication[];
+}
+export interface HaPreview {
+  devices: number;
+  entities: number;
+  actions: number;
+  blocks: Record<'general' | 'hosts' | 'roles', { devices: number; entities: number }>;
 }
 
 // A home-assistant role as its screen shows it (homelab#361): the broker its Home Assistant is connected to, the whole
@@ -795,11 +811,11 @@ export interface HomeAssistantSettings {
   topic: string;
   discoveryPrefix: string;
   publicUrl: string;
-  detail: HaDetail;
+  publication: HaPublication;
+  // the Omada and ESPHome roles it may publish
+  hubRoles: { id: string; name: string; type: 'omada' | 'esphome' }[];
   // full mode only
   groupBySite: boolean;
-  // sections of each level
-  presets: Record<HaLevel, HaSection[]>;
   status: {
     state: 'disabled' | 'connecting' | 'connected' | 'error';
     error: string | null;
@@ -808,7 +824,7 @@ export interface HomeAssistantSettings {
   };
 }
 
-// name empty: « Home Assistant » (full), « Home Assistant — <site> » (site); detail, groupBySite absent: kept
+// name empty: « Home Assistant » (full), « Home Assistant — <site> » (site); publication, groupBySite absent: kept
 export interface HomeAssistantInput {
   name?: string;
   brokerId: string;
@@ -817,7 +833,7 @@ export interface HomeAssistantInput {
   topic: string;
   discoveryPrefix: string;
   publicUrl: string;
-  detail?: HaDetail;
+  publication?: HaPublication;
   groupBySite?: boolean;
 }
 
@@ -1955,7 +1971,7 @@ export type HubRole =
   // carried by the hub, one per site: the broker that carries the detection of the ESPHome devices of the site (Rôles › ESPHome)
   | (HubRoleBase & { type: 'esphome'; config: { siteId: string; brokerId: string; silentHours?: number } })
   // carried by the hub, one per broker: a Home Assistant fed by MQTT discovery, the whole homelab or one site (Rôles › Home Assistant)
-  | (HubRoleBase & { type: 'home-assistant'; config: { brokerId: string; mode: 'full' | 'site'; siteId?: string; topic: string; discoveryPrefix: string; publicUrl: string; detail: HaDetail; groupBySite?: boolean } });
+  | (HubRoleBase & { type: 'home-assistant'; config: { brokerId: string; mode: 'full' | 'site'; siteId?: string; topic: string; discoveryPrefix: string; publicUrl: string; publication: HaPublication; groupBySite?: boolean } });
 
 export type MqttHubRole = Extract<HubRole, { type: 'mqtt-broker' }>;
 export type PveHubRole = Extract<HubRole, { type: 'pve-cluster' }>;
@@ -2248,9 +2264,9 @@ export const api = {
   deleteHomeAssistant: (id: string) => request<void>('DELETE', `/api/settings/homeassistant/${encodeURIComponent(id)}`),
   testHomeAssistant: (brokerId: string) => request<{ ok: boolean; error?: string }>('POST', '/api/settings/homeassistant/test', { brokerId }),
   republishHomeAssistant: (id: string) => request<{ ok: boolean }>('POST', `/api/settings/homeassistant/${encodeURIComponent(id)}/republish`),
-  // devices and entities a level of detail would publish (detail: the level being edited, the saved one otherwise)
-  previewHomeAssistant: (id: string, body: { detail?: HaDetail; groupBySite?: boolean }) =>
-    request<{ devices: number; entities: number }>('POST', `/api/settings/homeassistant/${encodeURIComponent(id)}/preview`, body),
+  // devices and entities a publication would create (publication: the one being edited, the saved one otherwise)
+  previewHomeAssistant: (id: string, body: { publication?: HaPublication; groupBySite?: boolean }) =>
+    request<HaPreview>('POST', `/api/settings/homeassistant/${encodeURIComponent(id)}/preview`, body),
 
   agentSettings: () => request<AgentSettings>('GET', '/api/settings/agents'),
   saveAgentSettings: (patch: Partial<Pick<AgentSettings, 'autoUpdate' | 'hubUrl' | 'checkIntervalHours' | 'agentPort' | 'tailscaleHub'>>) =>

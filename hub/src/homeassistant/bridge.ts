@@ -18,6 +18,9 @@ import { tlsKey, tlsOptions } from '../mqttTls.js';
 import { haRoles } from '../roles.js';
 import type { HaBridgeSettings, MqttTls } from '../types.js';
 import { build, deviceOf, mqttActionAllowed, NODE_ID, parseDiscoveryTopic, type Command } from './discovery.js';
+import { previewOf } from './preview.js';
+import { roleStates } from './roleStates.js';
+import { componentsOf, planMoves, type Announced } from './moves.js';
 
 export type BridgeState = 'disabled' | 'connecting' | 'connected' | 'error';
 
@@ -40,6 +43,7 @@ export class HomeAssistantBridge {
   private sent = new Map<string, string>(); // topic -> last published value
   private known = new Map<string, string>(); // announced devices: id -> discovery topic
   private states = new Set<string>(); // state topics of the current devices
+  private components: Announced = new Map(); // entities of the announced devices
   private rendered = false; // known reflects the current devices
   private seen = new Map<string, string | null>(); // discovery configs of the hub found on the broker before the first publication: topic -> device id
   private seenStates = new Set<string>(); // retained states of the hub found on the broker before the first publication
@@ -72,7 +76,7 @@ export class HomeAssistantBridge {
     if (same) {
       // only what is published changed: republish the devices
       this.settings = next;
-      const shown = (x: HaBridgeSettings) => JSON.stringify([x.publicUrl, !!x.groupBySite, x.detail, x.mode, x.siteId ?? null, x.siteName ?? null]);
+      const shown = (x: HaBridgeSettings) => JSON.stringify([x.publicUrl, !!x.groupBySite, x.publication, x.mode, x.siteId ?? null, x.siteName ?? null]);
       if (shown(prev) !== shown(next)) this.refresh();
       return;
     }
@@ -152,6 +156,7 @@ export class HomeAssistantBridge {
     if (removeDevices) {
       this.known.clear();
       this.states.clear();
+      this.components.clear();
     }
     this.sent.clear();
     this.state = 'disabled';
@@ -247,6 +252,7 @@ export class HomeAssistantBridge {
     const eqProbes = await equipmentProbes();
     const eqStatus = evaluateEquipments(eqList, eqProbes);
     const hubUrl = s.publicUrl || (await loadAgentSettings()).hubUrl || undefined;
+    const published = await roleStates(s.publication, eqList);
     return build(
       list.map((host) => {
         const id = host._id.toHexString();
@@ -261,7 +267,7 @@ export class HomeAssistantBridge {
           probes: allProbes.filter((p) => p.subject.id.toHexString() === id),
         };
       }),
-      { topic: s.topic, discoveryPrefix: s.discoveryPrefix, version: config.version, hubUrl, detail: s.detail, backups: await backupsForHa(),
+      { topic: s.topic, discoveryPrefix: s.discoveryPrefix, version: config.version, hubUrl, publication: s.publication, roles: published, backups: await backupsForHa(),
         groupBySite: s.mode === 'full' && s.groupBySite, sites: (await loadSites()).map(({ id, name }) => ({ id, name })),
         ...(s.mode === 'site' && s.siteId ? { siteId: s.siteId, rootName: `Homelab Manager — ${s.siteName || s.siteId}` } : {}),
         equipments: eqList.map((equipment) => {
@@ -280,7 +286,8 @@ export class HomeAssistantBridge {
     const current = new Map(built.devices.map((d) => [d.id, d.discoveryTopic]));
     // a device whose topic changed (renamed host, or found under an older topic) is removed first and announced
     // a bit later: Home Assistant refuses a new config while an old one holds its unique ids
-    const held = new Set<string>();
+    // entities leaving a device are removed first (see moves.ts)
+    const { stubs, held } = planMoves(this.components, built.devices);
     for (const [id, topic] of this.known) {
       const next = current.get(id);
       if (next === topic) continue;
@@ -296,8 +303,12 @@ export class HomeAssistantBridge {
       if (next) held.add(id!);
     }
     this.seen.clear();
-    if (held.size) this.schedule(3000);
-    const announced = built.devices.filter((d) => !held.has(d.id) && this.pub(d.discoveryTopic, JSON.stringify(d.discovery)));
+    for (const d of built.devices) {
+      const gone = stubs.get(d.id);
+      if (gone && !held.has(d.id)) this.pub(d.discoveryTopic, JSON.stringify({ ...d.discovery, components: { ...(d.discovery.components as object), ...gone } }));
+    }
+    if (held.size || stubs.size) this.schedule(3000);
+    const announced = built.devices.filter((d) => !held.has(d.id) && !stubs.has(d.id) && this.pub(d.discoveryTopic, JSON.stringify(d.discovery)));
     const states = new Set<string>();
     for (const d of built.devices) {
       for (const [t, v] of d.states) {
@@ -316,6 +327,14 @@ export class HomeAssistantBridge {
     }
     for (const id of current.keys()) if (!this.known.has(id)) this.log.info({ device: id }, 'Home Assistant: device announced');
     this.known = current;
+    // a held device keeps what Home Assistant has of it until it is announced
+    const before = this.components;
+    this.components = componentsOf(built.devices);
+    for (const id of held) {
+      const kept = before.get(id);
+      if (kept) this.components.set(id, kept);
+      else this.components.delete(id);
+    }
     this.rendered = true;
     this.lastPublishAt = new Date();
   }
@@ -371,10 +390,10 @@ export class HomeAssistantBridge {
   }
 }
 
-// What a role would publish with this level of detail (devices and entities), without publishing anything.
+// What a role would publish with this publication, per block of the screen, without publishing anything.
 export async function previewBridge(log: FastifyBaseLogger, s: HaBridgeSettings) {
   const { devices } = await new HomeAssistantBridge(log).compute(s);
-  return { devices: devices.length, entities: devices.reduce((n, d) => n + Object.keys(d.discovery.components as object).length, 0) };
+  return previewOf(devices);
 }
 
 // What each bridge connects with: the config of its role and the address and account of its broker role.

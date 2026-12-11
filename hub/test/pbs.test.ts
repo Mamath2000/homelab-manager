@@ -122,7 +122,7 @@ test('alerts: late and failed groups, none for a roaming host away', () => {
   assert.deepEqual(msgs(true), [['critical', 'b : vérification en échec'], ['warning', 'd : disparue du PBS']]);
 });
 
-test('Home Assistant: one backup sub-device per host, root counts and datastore space', () => {
+test('Home Assistant: one backup sub-device per host, the orphans out of the alerts', () => {
   const host = { _id: new ObjectId(), name: 'docker', createdAt: new Date() } as HostDoc;
   const hid = host._id.toHexString();
   const late = { _id: new ObjectId(), backupId: 'docker', hostId: host._id, lastBackup: Date.UTC(2026, 9, 8), verify: null, staleHours: 24 } as BackupDoc;
@@ -149,8 +149,6 @@ test('Home Assistant: one backup sub-device per host, root counts and datastore 
   const hostDev = devices.find((d) => d.id === `hm_${hid}`)!;
   assert.match(hostDev.states.find(([t]) => t === `hm/${hostDev.key}/alerts/attributes`)![1], /docker : en retard/);
   const root = devices.find((d) => d.id === ROOT_ID)!;
-  assert.equal(state(root, 'backups_late'), '1');
-  assert.equal(state(root, 'datastore_ds3'), '25');
   assert.doesNotMatch(root.states.find(([t]) => t === `hm/manager/alerts/attributes`)![1], /nextcloud/);
   // without PBS: nothing about backups
   const none = build([{ host, online: true, busy: false }], { topic: 'hm', discoveryPrefix: 'homeassistant', version: '1' });
