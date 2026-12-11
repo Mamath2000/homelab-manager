@@ -5,7 +5,7 @@ import { describeCalendar, nextRun, parseCalendar, previousRun } from './calenda
 import { adhocBlocker, offsiteState } from './offsite.js';
 import { extendHostTokens, storesToGrant } from './pbsChanges.js';
 import { collectBackupStats, recordUsage } from './pbsStats.js';
-import { ApiError, apiGet, apiRequest, FINGERPRINT_RE, SERVER_URL_RE, fetchFingerprint, normalizeFingerprint } from './tlsApi.js';
+import { ApiError, apiGet, apiRequest, FINGERPRINT_RE, SERVER_URL_RE, fetchFingerprint, normalizeFingerprint, tlsOpen } from './tlsApi.js';
 import { OFF_PBS_SOURCES, type BackupDoc, type BackupSnapshot, type HostDoc, type PbsDatastoreUsage, type PbsSettings } from './types.js';
 import { openSettings } from './storedSecrets.js';
 
@@ -60,6 +60,12 @@ export function pbsGet<T>(c: Conn, path: string, timeoutMs = 20_000): Promise<T>
 // Any call on the PBS API, writes included; role: the one a 403 points at.
 export function pbsCall<T>(c: Conn, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, role?: string, timeoutMs = 20_000): Promise<T> {
   return apiRequest<T>(apiConn(c, role), method, path, body, timeoutMs);
+}
+
+// GET on the PBS API whose answer is a stream (a file of a snapshot, pbsBrowse.ts): the status and the stream.
+export function pbsOpen(c: Conn, path: string, timeoutMs = 30_000) {
+  const a = apiConn(c, 'DatastoreReader');
+  return tlsOpen(a, new URL(`/api2/json${path}`, a.url), { Authorization: a.authorization }, timeoutMs);
 }
 
 // --- API answers (subset) ---------------------------------------------------------------

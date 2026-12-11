@@ -197,6 +197,8 @@ route('account', 'account.passkeysReset', 'DELETE /api/users/:id/passkeys');
 route('auth', 'auth.reauth', 'POST /api/account/reauth');
 route('apiKey', 'apiKey.create', 'POST /api/users/:id/api-keys');
 route('apiKey', 'apiKey.revoke', 'DELETE /api/users/:id/api-keys/:keyId');
+route('host', 'backup.browse', 'POST /api/pbs-browse');
+route('host', 'backup.browseDownload', 'POST /api/pbs-browse/:id/download');
 route('host', 'host.create', 'POST /api/hosts');
 route('host', 'host.delete', 'DELETE /api/hosts/:id');
 route('host', 'host.enrollCode', 'POST /api/hosts/:id/enroll');

@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import clsx from 'clsx';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Cloud, Container, DatabaseBackup, DatabaseZap, FolderOpen, History, House, Link2, Package, PackageX, Pencil, Play, Plus, RotateCcw, Search, Trash2, Unlink, X } from 'lucide-react';
+import { AlertTriangle, Check, Cloud, Container, DatabaseBackup, DatabaseZap, FolderOpen, FolderSearch, History, House, Link2, Package, PackageX, Pencil, Play, Plus, RotateCcw, Search, Trash2, Unlink, X } from 'lucide-react';
 import { SnapshotsModal } from './BackupSnapshots';
 import { DbRestoreDialog } from './DbRestore';
+import { BackupBrowser } from './BackupBrowser';
 import { MountDialog } from './PbsMount';
 import { BackupJobEditModal, CachedJobModal, type JobTab } from './ManagedBackups';
 import { NextcloudPluginModal } from './NextcloudPlugin';
@@ -209,6 +210,7 @@ export function HostBackups({ host, onStarted }: { host: Host; onStarted?: (jobI
   const [history, setHistory] = useState<string | null>(null);
   // read-only mount of a snapshot, restore of a database (same windows as the Sauvegardes page)
   const [mounting, setMounting] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState<string | null>(null);
   const [dbRestoring, setDbRestoring] = useState<string | null>(null);
   const [removing, setRemoving] = useState<BackupGroup | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -438,6 +440,8 @@ export function HostBackups({ host, onStarted }: { host: Host; onStarted?: (jobI
                         disabled: !canManage || !g.managed || !!g.managed.plugin,
                         onClick: () => edit(g.managed!.jobId),
                       },
+                      ...(canManage && g.type === 'vm' ? [{ icon: FolderSearch, title: 'Explorer — impossible : une VM est une image disque, pas des fichiers', disabled: true, onClick: () => {} }] : []),
+                      ...(canMount(g) ? [{ icon: FolderSearch, title: 'Explorer les fichiers d’un snapshot (lecture seule)', onClick: () => setBrowsing(g.id) }] : []),
                       ...(canMount(g) ? [{ icon: FolderOpen, title: 'Monter un snapshot de cette sauvegarde en lecture seule', onClick: () => setMounting(g.id) }] : []),
                       ...(canMount(g) && canRestoreDatabase(g) ? [{ icon: DatabaseZap, title: 'Restaurer une base dans une nouvelle base', onClick: () => setDbRestoring(g.id) }] : []),
                       { icon: History, title: 'Historique des snapshots', onClick: () => setHistory(g.id) },
@@ -479,6 +483,7 @@ export function HostBackups({ host, onStarted }: { host: Host; onStarted?: (jobI
       </p>
       {canManage && <AttachModal host={host} groups={data.groups} orphans={data.orphans} open={attaching} onClose={() => setAttaching(false)} />}
       {canManage && <BackupJobEditModal host={host} jobId={editing} tab={editTab} onClose={() => setEditing(null)} />}
+      {canManage && <BackupBrowser open={browsing !== null} groupId={browsing} source={data.connected ? 'main' : 'offsite'} onClose={() => setBrowsing(null)} />}
       {canManage && <MountDialog open={mounting !== null} initialGroupId={mounting} onClose={() => setMounting(null)} />}
       {canManage && <DbRestoreDialog open={dbRestoring !== null} groupId={dbRestoring} onClose={() => setDbRestoring(null)} />}
       {canManage && restoring && <CachedJobModal host={host} job={restoring} onClose={() => setRestoring(null)} />}

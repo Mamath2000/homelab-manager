@@ -25,6 +25,8 @@ export function authorize(profile: UserDoc['profile'], method: string, route: st
   // container logs may hold secrets: not for read-only accounts; compose files: admins only
   // the targets of a database restore are found by running commands in the containers of the hosts: admins only
   const dbRestoreRead = route.startsWith('/api/db-restore');
+  // the contents of a backup (file explorer, pbsBrowse.ts) may hold secrets: admins only, reads included
+  const browse = route === '/api/pbs-browse' || route.startsWith('/api/pbs-browse/');
   const stackLogs = route === '/api/hosts/:id/stacks/:stack/logs';
   const stackCompose = route === '/api/hosts/:id/stacks/:stack/compose';
   // the journals of the hosts may hold secrets too: not for read-only accounts (nor for an API key: routes/logs.ts)
@@ -33,7 +35,7 @@ export function authorize(profile: UserDoc['profile'], method: string, route: st
     case 'admin':
       return true;
     case 'operator':
-      if (read) return !accounts && !settings && !audit && !dbRestoreRead && !stackCompose;
+      if (read) return !accounts && !settings && !audit && !dbRestoreRead && !stackCompose && !browse;
       return (
         ownPassword ||
         ownAccount ||
@@ -48,7 +50,7 @@ export function authorize(profile: UserDoc['profile'], method: string, route: st
             route === '/api/backups/:id/offsite/run'))
       );
     case 'viewer':
-      if (read) return !accounts && !settings && !stackLogs && !stackCompose && !audit && !dbRestoreRead && !hostLogs;
+      if (read) return !accounts && !settings && !stackLogs && !stackCompose && !audit && !dbRestoreRead && !hostLogs && !browse;
       return ownPassword || ownAccount;
     case 'superadmin':
       return (

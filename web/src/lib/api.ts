@@ -1129,6 +1129,32 @@ export interface PbsMountSnapshot {
   verify: 'ok' | 'failed' | null;
   archives: { name: string; size: number | null; encrypted: boolean }[];
 }
+// File explorer of a backup (hub/src/pbsBrowse.ts): the catalog of a snapshot read on the PBS, small files downloaded
+export interface BrowseOpen {
+  session: string;
+  label: string;
+  store: string;
+  ns: string;
+  source: PbsMountSource;
+  sourceLabel: string;
+  snapshots: PbsMountSnapshot[];
+}
+export interface BrowseEntry {
+  name: string;
+  kind: 'dir' | 'file' | 'link' | 'other';
+  size: number | null;
+  mtime: number | null; // unix s
+}
+export interface BrowseList {
+  path: string;
+  entries: BrowseEntry[];
+  total: number; // in the directory
+  matched: number; // after the filter, before the cut
+}
+// what one download may hold (hub/src/pbsBrowse.ts)
+export const BROWSE_MAX_FILES = 100;
+export const BROWSE_MAX_BYTES = 100 << 20;
+
 export interface PbsMountDestinations {
   pbsHost: { id: string; name: string | null; reason: string | null };
   defaultHostId: string | null;
@@ -2372,6 +2398,32 @@ export const api = {
   dbRestoreTargets: (kind: DbKind) => request<DbRestoreTarget[]>('GET', `/api/db-restore/targets?kind=${kind}`),
   dbRestoreCheck: (b: DbRestoreTargetInput & { size?: number }) => request<DbRestoreCheck>('POST', '/api/db-restore/check', b),
   dbRestoreStart: (b: DbRestoreTargetInput & { source: PbsMountSource; groupId: string; time: number; archive: string }) => request<{ jobId: string; status: string }>('POST', '/api/db-restore', b),
+  pbsBrowseOpen: (source: PbsMountSource, groupId: string) => request<BrowseOpen>('POST', '/api/pbs-browse', { source, groupId }),
+  pbsBrowseList: (session: string, time: number, archive: string, path: string, q: string) =>
+    request<BrowseList>('GET', `/api/pbs-browse/${session}/list?${new URLSearchParams({ time: String(time), archive, path, ...(q ? { q } : {}) })}`),
+  pbsBrowseCheck: (session: string, time: number, archive: string, paths: string[]) =>
+    request<{ missing: string[]; sizes: Record<string, number> }>('POST', `/api/pbs-browse/${session}/check`, { time, archive, paths }),
+  pbsBrowseClose: (session: string) => request<void>('DELETE', `/api/pbs-browse/${session}`),
+  // the files (one: itself, several: a zip), saved by the browser
+  pbsBrowseDownload: async (session: string, time: number, archive: string, paths: string[]) => {
+    const res = await fetch(`/api/pbs-browse/${session}/download`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ time, archive, paths }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, data.error ?? `HTTP ${res.status}`, data);
+    }
+    const name = /filename\*=UTF-8''([^;]+)/.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name ? decodeURIComponent(name) : 'sauvegarde';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
   unmountSnapshot: () => request<{ pending: PbsMount | null }>('POST', '/api/pbs-mount/unmount'),
   setHostBackups: (hostId: string, ids: string[]) => request<BackupGroup[]>('PUT', `/api/hosts/${hostId}/backups`, { ids }),
   updateBackup: (id: string, patch: { hostId?: string | null; staleHours?: number | null }) =>

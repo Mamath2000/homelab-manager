@@ -51,7 +51,7 @@ interface Source {
 export const sourceLabel: Record<PbsMountSource, string> = { main: 'PBS principal', offsite: 'PBS de secours' };
 
 // The PBS a mount reads, with what the hub needs to list it and to create the token; error when it cannot be used.
-async function sourceOf(id: PbsMountSource): Promise<Source> {
+export async function sourceOf(id: PbsMountSource): Promise<Source> {
   if (id === 'main') {
     const s = await loadPbsSettings();
     if (!pbsConnected(s)) throw new PbsMountError('PBS principal non connecté');
@@ -104,7 +104,7 @@ export async function mountableGroups(source: PbsMountSource) {
   }));
 }
 
-async function groupOf(source: PbsMountSource, groupId: string) {
+export async function groupOf(source: PbsMountSource, groupId: string) {
   const g = await backups.findOne({ _id: groupId });
   if (!g || !mountable(g, source)) throw new PbsMountError(`sauvegarde introuvable ou non montable depuis le ${sourceLabel[source]}`);
   return g as BackupDoc & { type: 'host' | 'ct' };

@@ -173,6 +173,7 @@ test('every audited route and every sensitive action exists', async () => {
   const { registerSetupRoutes } = await import('../src/routes/setup.js');
   const { registerDbRestoreRoutes } = await import('../src/routes/dbRestore.js');
   const { registerLogRoutes } = await import('../src/routes/logs.js');
+  const { registerPbsBrowseRoutes } = await import('../src/routes/pbsBrowse.js');
   const { registerEsphomeRoutes } = await import('../src/routes/esphome.js');
   const { SENSITIVE_ACTIONS } = await import('../src/profiles.js');
   registerAuth(a);
@@ -188,6 +189,7 @@ test('every audited route and every sensitive action exists', async () => {
   registerSetupRoutes(a);
   registerDbRestoreRoutes(a);
   registerLogRoutes(a);
+  registerPbsBrowseRoutes(a);
   await a.ready();
   for (const key of Object.keys(AUDITED_ROUTES)) assert.ok(seen.has(key), `${key} is not a route`);
   for (const key of SENSITIVE_ACTIONS) assert.ok(seen.has(key), `${key} (sensitive) is not a route`);
