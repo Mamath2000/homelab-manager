@@ -83,6 +83,8 @@ type DockerImage struct {
 	Digest string `json:"digest"`
 	// every registry digest of the local image (Digest is the first one, kept for older hubs)
 	Digests []string `json:"digests"`
+	// built here by compose (labels of the image), for the check only
+	Built bool `json:"-"`
 }
 
 type DockerReport struct {
@@ -100,6 +102,8 @@ type ImageCheck struct {
 	Ref    string `json:"ref"`
 	Digest string `json:"digest,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// image built on the host: there is no registry to compare with
+	Local bool `json:"local,omitempty"`
 }
 
 type DockerUpdates struct {

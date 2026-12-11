@@ -77,6 +77,9 @@ type apiContainer struct {
 type apiImage struct {
 	ID          string   `json:"Id"`
 	RepoDigests []string `json:"RepoDigests"`
+	Config      struct {
+		Labels map[string]string `json:"Labels"`
+	} `json:"Config"`
 	// platform manifests of the index (?manifests=1, containerd image store only)
 	Manifests []struct {
 		ID        string `json:"ID"`
@@ -287,6 +290,8 @@ func (d *dockerModule) collect(ctx context.Context) (*DockerReport, error) {
 			if err := d.client.get(ctx, "/images/"+svc.Image+"/json?manifests=1", &ai); err == nil {
 				local[svc.Image] = ai
 				img.ID = ai.ID
+				// compose labels the images it builds
+				img.Built = ai.Config.Labels[labelService] != ""
 				if ref, err := parseRef(svc.Image); err == nil {
 					img.Digests = localDigests(ref, ai.RepoDigests)
 					if len(img.Digests) > 0 {

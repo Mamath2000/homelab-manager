@@ -24,7 +24,7 @@ export function isDockerUpdates(u: unknown): u is DockerUpdates {
 // available: a newer image is on the registry; recreate: the new image is already pulled but the
 // container still runs the old one; unknown: never checked, not checkable (local build, pinned
 // digest, private registry...) or failed.
-export type ImageUpdate = 'available' | 'recreate' | 'uptodate' | 'unknown';
+export type ImageUpdate = 'available' | 'recreate' | 'uptodate' | 'local' | 'unknown';
 
 export interface ServiceView extends DockerService {
   update: ImageUpdate;
@@ -94,6 +94,7 @@ function serviceUpdate(svc: DockerService, report: DockerReport, updates?: Docke
   if (local && remote && local !== remote) return { ...base, update: 'available' };
   if (recreate) return { ...base, update: 'recreate' };
   if (local && remote) return { ...base, update: 'uptodate' };
+  if (check?.local) return { ...base, update: 'local' };
   return { ...base, update: 'unknown' };
 }
 
@@ -133,7 +134,9 @@ export function dockerView(h: HostDoc): DockerView | null {
   const stacks = r.stacks.map((st): StackView => {
     const services = st.services.map((svc) => ({ ...svc, ...serviceUpdate(svc, r, h.dockerUpdates) }));
     const has = (u: ImageUpdate) => services.some((s) => s.update === u);
-    const update: ImageUpdate = has('available') ? 'available' : has('recreate') ? 'recreate' : has('uptodate') ? 'uptodate' : 'unknown';
+    // local only when nothing else is left unread
+    const update: ImageUpdate = has('available') ? 'available' : has('recreate') ? 'recreate' : has('uptodate') ? 'uptodate'
+      : has('local') && !has('unknown') ? 'local' : 'unknown';
     const updates = services.filter((s) => s.update === 'available' || s.update === 'recreate').length;
     // unmanaged: only the image updates (for information), nothing of the containers' state
     if (isUnmanaged(h, st.name)) {

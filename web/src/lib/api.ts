@@ -315,7 +315,7 @@ export interface DockerContainer {
 
 // available: newer image on the registry; recreate: pulled, container not redeployed yet;
 // unknown: never checked or not checkable (local build, private registry...)
-export type ImageUpdate = 'available' | 'recreate' | 'uptodate' | 'unknown';
+export type ImageUpdate = 'available' | 'recreate' | 'uptodate' | 'local' | 'unknown';
 export type StackStatus = 'running' | 'partial' | 'stopped' | 'down';
 
 export interface DockerService {

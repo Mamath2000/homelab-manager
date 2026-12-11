@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -218,5 +219,29 @@ func TestAlignImageIDs(t *testing.T) {
 	want := []string{"sha256:new", "sha256:old", "sha256:old", "sha256:old"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("image ids = %v, want %v", got, want)
+	}
+}
+
+func TestCheckLocalImage(t *testing.T) {
+	status := http.StatusForbidden
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	reg := newRegistryClient(nil)
+	// the digest the containerd store gives to a local build
+	img := DockerImage{Ref: strings.TrimPrefix(srv.URL, "http://") + "/psql-client", ID: "sha256:img", Digest: "sha256:img", Built: true}
+	check := func() ImageCheck { return checkImage(context.Background(), reg, img) }
+
+	if c := check(); !c.Local {
+		t.Fatalf("built and refused: %+v", c)
+	}
+	img.Built = false
+	if c := check(); c.Local || c.Error == "" {
+		t.Fatalf("refused, not built here: %+v", c)
+	}
+	img.Built, status = true, http.StatusInternalServerError
+	if c := check(); c.Local {
+		t.Fatalf("registry failure: %+v", c)
 	}
 }

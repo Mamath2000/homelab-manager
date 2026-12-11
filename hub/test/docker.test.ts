@@ -59,6 +59,21 @@ test('update state per service: available, recreate, up to date, unknown', () =>
   assert.equal(v.stacks[0].services.find((s) => s.name === 'tool')!.checkError, 'local image');
 });
 
+test('image built on the host: local, unless something of the stack is left unread', () => {
+  const built = (others: [string, string, string][]) => dockerView(dockerHost(
+    {
+      stacks: [stack('psql', 'running', [['client', 'psql-client', 'running'], ...others])],
+      images: [{ ref: 'psql-client', id: 'img-current', digest: OLD }, { ref: 'redis:7', id: 'img-current', digest: NEW }],
+    },
+    { checkedAt: Date.now(), images: [{ ref: 'psql-client', error: 'local image', local: true }, { ref: 'redis:7', digest: NEW }] },
+  ))!.stacks[0];
+  assert.equal(built([]).services[0].update, 'local');
+  assert.equal(built([]).update, 'local');
+  assert.equal(built([]).updates, 0);
+  assert.equal(built([['cache', 'redis:7', 'running']]).update, 'uptodate');
+  assert.equal(built([['other', 'never/checked', 'running']]).update, 'unknown');
+});
+
 test('image known under several digests: up to date when the registry one is among them', () => {
   // tag republished with the same layers: the pull adds a digest to the same image
   const h = dockerHost(

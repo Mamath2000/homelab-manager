@@ -46,13 +46,14 @@ Sur **Unraid**, les stacks du plugin Compose Manager sont suivies là où il les
 | Mise à jour | une image plus récente est publiée sur le registre |
 | À redéployer | la nouvelle image est déjà téléchargée, mais le conteneur tourne encore sur l'ancienne |
 | À jour | image identique à celle du registre |
+| Image locale | construite sur l'hôte (`build:`) : pas de registre à comparer ; une stack ne l'affiche que si toutes ses images le sont |
 | Inconnu | jamais vérifiée, ou non vérifiable (voir ci-dessous) |
 
 Registres : Docker Hub, ghcr.io, lscr.io, quay.io et tout registre compatible avec l'API v2. Les registres en HTTP simple (`localhost` et les `insecure-registries` du démon) sont acceptés. Pour une image privée, l'agent utilise les identifiants de `docker login` stockés en clair dans `/root/.docker/config.json`.
 
 Non vérifiables :
 - les images épinglées par digest (`image@sha256:…`) ;
-- les images construites sur l'hôte et absentes de tout registre ;
+- les images construites sur l'hôte et absentes de tout registre (statut **Image locale**) ;
 - les registres privés dont les identifiants passent par un *credential helper*.
 
 Pour qu'une image soit suivie, la déclarer par un **tag** : `latest`, ou la majeure quand une montée de majeure demande une étape à la main (`mongo:8`). Une image épinglée par digest n'est jamais signalée et **Mettre à jour** ne la change pas : le compose fixe la version (homelab#363).

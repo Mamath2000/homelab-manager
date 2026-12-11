@@ -279,6 +279,8 @@ func (d *dockerModule) runAction(ctx context.Context, emit func(string), action,
 	return -1, fmt.Errorf("unknown action %q", action)
 }
 
+const localImage = "local image (built on the host), no registry to compare with"
+
 // check asks the registries for the digest of every image used by the stacks.
 func (d *dockerModule) check(ctx context.Context, emit func(string)) (*DockerUpdates, error) {
 	r, err := d.collect(ctx)
@@ -289,26 +291,7 @@ func (d *dockerModule) check(ctx context.Context, emit func(string)) (*DockerUpd
 	upd := &DockerUpdates{Images: []ImageCheck{}}
 	failed := 0
 	for _, img := range r.Images {
-		c := ImageCheck{Ref: img.Ref}
-		ref, err := parseRef(img.Ref)
-		switch {
-		case err != nil:
-			c.Error = err.Error()
-		case ref.Digest != "":
-			// image[:tag]@sha256:…: not followed (homelab#363, tags only); comparing its tag would offer an update a pull cannot install
-			c.Error = "pinned by digest (image@sha256:…), not followed"
-		case img.ID == "":
-			c.Error = "image not present locally"
-		case img.Digest == "":
-			c.Error = "local image (built on the host, no registry digest)"
-		default:
-			cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			c.Digest, err = reg.remoteDigest(cctx, ref)
-			cancel()
-			if err != nil {
-				c.Error = err.Error()
-			}
-		}
+		c := checkImage(ctx, reg, img)
 		switch {
 		case c.Error != "":
 			failed++
@@ -323,6 +306,35 @@ func (d *dockerModule) check(ctx context.Context, emit func(string)) (*DockerUpd
 	upd.CheckedAt = time.Now().UnixMilli()
 	emit(fmt.Sprintf("%d image(s) checked, %d not checkable\n", len(r.Images), failed))
 	return upd, nil
+}
+
+// checkImage compares one image with its registry.
+func checkImage(ctx context.Context, reg *registryClient, img DockerImage) ImageCheck {
+	c := ImageCheck{Ref: img.Ref}
+	ref, err := parseRef(img.Ref)
+	switch {
+	case err != nil:
+		c.Error = err.Error()
+	case ref.Digest != "":
+		// image[:tag]@sha256:…: not followed (homelab#363, tags only); comparing its tag would offer an update a pull cannot install
+		c.Error = "pinned by digest (image@sha256:…), not followed"
+	case img.ID == "":
+		c.Error = "image not present locally"
+	case img.Digest == "":
+		c.Error, c.Local = localImage, true
+	default:
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		c.Digest, err = reg.remoteDigest(cctx, ref)
+		cancel()
+		if err != nil {
+			c.Error = err.Error()
+			// the containerd image store gives a digest to local builds too: built here and unknown to the registry
+			if img.Built && (errors.Is(err, errTagNotFound) || errors.Is(err, errAccessDenied)) {
+				c.Error, c.Local = localImage, true
+			}
+		}
+	}
+	return c
 }
 
 func short(digest string) string {

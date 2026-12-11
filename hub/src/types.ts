@@ -336,7 +336,8 @@ export interface LogCollectState {
 // Last registry check (docker_check): digest of each tag on its registry.
 export interface DockerUpdates {
   checkedAt: number;
-  images: { ref: string; digest?: string; error?: string }[];
+  // local: built on the host, nothing to compare with (agents >= this field)
+  images: { ref: string; digest?: string; error?: string; local?: boolean }[];
 }
 
 // Network an agent reaches the hub (and the PBS) through, chosen when the host is created; absent: lan

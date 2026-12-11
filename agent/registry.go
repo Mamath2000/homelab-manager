@@ -22,6 +22,12 @@ import (
 	"time"
 )
 
+// The registry answers that it has no such image for us.
+var (
+	errTagNotFound  = errors.New("tag not found on the registry")
+	errAccessDenied = errors.New("access denied by the registry: private image (docker login) or image not published there")
+)
+
 // Image reference, normalised like docker does: "nginx" is docker.io/library/nginx:latest.
 type imageRef struct {
 	Registry string // docker.io, ghcr.io, 192.168.1.5:5000...
@@ -305,9 +311,9 @@ func (c *registryClient) remoteDigest(ctx context.Context, ref imageRef) (string
 	switch {
 	case res.StatusCode == http.StatusOK:
 	case res.StatusCode == http.StatusNotFound:
-		return "", errors.New("tag not found on the registry")
+		return "", errTagNotFound
 	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
-		return "", errors.New("access denied by the registry: private image (docker login) or image not published there")
+		return "", errAccessDenied
 	case res.StatusCode == http.StatusTooManyRequests:
 		return "", errors.New("registry rate limit reached")
 	default:
