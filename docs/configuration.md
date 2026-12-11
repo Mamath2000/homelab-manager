@@ -14,8 +14,23 @@ Réglés dans l'interface, **Paramètres > Agent**, et stockés en base :
 |---|---|---|
 | URL du hub | adresse utilisée dans le navigateur | Adresse de l'interface telle que les hôtes la joignent : liens « configuration » dans Home Assistant ; son nom d'hôte sert aussi aux agents |
 | Port TLS des agents | `3443` (`AGENT_TLS_PORT`) | Port **publié** du hub pour les agents. Les agents se connectent à `https://<nom d'hôte de l'URL du hub>:<port>`. Un agent garde l'adresse de son installation : après un changement, relancer la commande de mise à jour sur l'hôte |
-| Vérification automatique des mises à jour | `12` h | Fréquence de l'`apt-get update` lancé sur les hôtes en ligne ; `0` désactive |
+| Vérification automatique des mises à jour | `12` h | Fréquence de l'`apt-get update` et de la vérification des images Docker lancées sur les hôtes en ligne ; `0` désactive. Non utilisée en vagues |
+| Publication des mises à jour | au fil de l'eau | **Au fil de l'eau**, ou **1, 2 ou 3 vagues par jour** à heures réglables : voir [Publication par vagues](#publication-par-vagues) |
 | Mise à jour automatique des agents | activée | Un agent d'une autre version que celle du hub se met à jour seul |
+
+### Publication par vagues
+
+Au fil de l'eau, une mise à jour (paquet APT, image Docker) apparaît dès que le hub la reçoit : les timers APT des hôtes et l'intervalle, compté hôte par hôte, en font arriver à toute heure. En vagues (1 à 3 par jour, préremplies à 11 h / 11 h et 17 h / 8 h, 13 h et 18 h, dans le fuseau du hub, variable `TZ`), elles sont regroupées :
+
+- **30 min avant chaque vague**, le hub lance `apt-get update` puis la vérification des images Docker sur tous les hôtes en ligne ;
+- le hub reçoit tout, mais une **nouveauté attend la vague suivante** : compteurs, listes, alertes, page Mises à jour et Home Assistant ne montrent que ce qui est publié ;
+- publiés **tout de suite** quand même : les **correctifs de sécurité APT**, et le résultat d'un **Rechercher** / **Vérifier les images** lancé à la main (interface ou Home Assistant) sur les hôtes visés ;
+- une mise à jour **appliquée disparaît** aussitôt ; un paquet déjà publié qui reçoit une nouvelle version reste affiché ;
+- **Tout mettre à jour** (`apt upgrade` sans sélection, mise à jour complète) installe aussi les paquets en attente, et la mise à jour d'une stack télécharge aussi ses images en attente : l'infobulle du bouton, l'aperçu des actions groupées et le suivi du job les signalent ; une sélection de paquets n'installe que les paquets choisis ;
+- un hôte **hors ligne** à l'heure de la recherche est vérifié à son retour (10 min au plus), ses nouveautés sont publiées à la vague suivante ;
+- un **redémarrage du hub** ne perd ni ne publie en avance ce qui attend (la dernière vague se déduit des heures réglées ; une vague passée pendant l'arrêt est publiée au démarrage).
+
+Ce qui attend n'est montré que dans la fiche de l'hôte : « N en attente · vague de HH:MM » au-dessus des paquets, et au pied de la carte Docker. Revenir au fil de l'eau publie tout aussitôt.
 
 ### Adresse des agents
 

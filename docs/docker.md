@@ -39,7 +39,7 @@ Sur **Unraid**, les stacks du plugin Compose Manager sont suivies là où il les
 
 ## Mises à jour des images
 
-**Vérifier les images** compare, pour chaque image utilisée par une stack, le digest de l'image locale à celui du même tag sur son registre. L'agent fait une requête `HEAD` sur le manifeste : **rien n'est téléchargé** et Docker Hub ne la compte pas dans son quota de pulls. La vérification est aussi lancée automatiquement, au même rythme que l'`apt-get update` (**Paramètres › Agent**, 12 h par défaut).
+**Vérifier les images** compare, pour chaque image utilisée par une stack, le digest de l'image locale à celui du même tag sur son registre. L'agent fait une requête `HEAD` sur le manifeste : **rien n'est téléchargé** et Docker Hub ne la compte pas dans son quota de pulls. La vérification est aussi lancée automatiquement, au même rythme que l'`apt-get update` (**Paramètres › Agent**, 12 h par défaut), ou avant chaque vague quand les mises à jour sont publiées par vagues : une nouvelle image attend alors la vague suivante (voir [Publication par vagues](configuration.md#publication-par-vagues)).
 
 | Statut | Signification |
 |---|---|

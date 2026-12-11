@@ -5,6 +5,7 @@ import type { BackupGroup, Host } from '../lib/api';
 import { useDockerUpdate, useRunBulk } from '../lib/queries';
 import { allStacks, canSelfUpdate, hasApt } from '../lib/status';
 import { Button, ConfirmModal, Panel, Tag } from './ui';
+import { aptAlsoPending, dockerAlsoPending } from '../lib/updates';
 
 type ActionId = 'security' | 'apt' | 'docker' | 'agents' | 'setup';
 
@@ -39,6 +40,12 @@ export function DashboardActions({ hosts, groups }: { hosts: Host[]; groups: Bac
   const agents = online.filter((h) => h.agentOutdated && canSelfUpdate(h));
   const setup = online.filter((h) => h.capabilities.includes('setup') && (h.setup?.drift ?? 0) > 0);
   const lateBackups = (groups ?? []).filter((g) => g.state !== 'ok').length;
+  // waiting for the next wave, installed too (homelab#450)
+  const aptWaiting = (h: Host) => aptAlsoPending(h).length;
+  const stackWaiting = (s: (typeof stacks)[number]) => dockerAlsoPending(s.host, s.name).length;
+  const waitingNote = (n: number, word: string) => (n ? ` (+${plural(n, word)} en attente)` : '');
+  const anyAptWaiting = apt.some((h) => aptWaiting(h) > 0);
+  const anyStackWaiting = stacks.some((s) => stackWaiting(s) > 0);
 
   const hostTargets = (list: Host[], extra?: (h: Host) => string) => list.map((h) => ({ key: h.id, label: extra ? `${h.name} · ${extra(h)}` : h.name }));
   const bulkRun = (list: Host[], action: 'apt_upgrade' | 'agent_update' | 'setup_apply', securityOnly?: boolean) => (done?: () => void) =>
@@ -64,8 +71,13 @@ export function DashboardActions({ hosts, groups }: { hosts: Host[]; groups: Bac
       title: 'Paquets APT',
       detail: plural(apt.length, 'hôte') + ' avec des mises à jour',
       button: 'Tout mettre à jour',
-      targets: hostTargets(apt, (h) => plural(h.aptSummary!.upgradable, 'paquet')),
-      intro: <>Tous les paquets à mettre à jour de chaque hôte (comme <code>apt upgrade</code>, nouveaux paquets du noyau compris).</>,
+      targets: hostTargets(apt, (h) => plural(h.aptSummary!.upgradable, 'paquet') + waitingNote(aptWaiting(h), 'paquet')),
+      intro: (
+        <>
+          Tous les paquets à mettre à jour de chaque hôte (comme <code>apt upgrade</code>, nouveaux paquets du noyau compris).
+          {anyAptWaiting && <> Les paquets en attente de la prochaine vague sont installés aussi.</>}
+        </>
+      ),
       run: bulkRun(apt, 'apt_upgrade'),
       loading: busy('apt_upgrade'),
     },
@@ -75,8 +87,13 @@ export function DashboardActions({ hosts, groups }: { hosts: Host[]; groups: Bac
       title: 'Conteneurs Docker',
       detail: plural(stacks.length, 'stack') + ' avec une image plus récente',
       button: 'Tout mettre à jour',
-      targets: stacks.map((s) => ({ key: `${s.host.id}/${s.name}`, label: `${s.name} · ${s.host.name}` })),
-      intro: <>Chaque stack télécharge ses nouvelles images puis recrée ses conteneurs (courte coupure du service).</>,
+      targets: stacks.map((s) => ({ key: `${s.host.id}/${s.name}`, label: `${s.name} · ${s.host.name}${waitingNote(stackWaiting(s), 'image')}` })),
+      intro: (
+        <>
+          Chaque stack télécharge ses nouvelles images puis recrée ses conteneurs (courte coupure du service).
+          {anyStackWaiting && <> Les images en attente de la prochaine vague sont téléchargées aussi.</>}
+        </>
+      ),
       run: (done) => docker.mutate(stacks.map((s) => ({ hostId: s.host.id, stack: s.name })), { onSuccess: done }),
       loading: docker.isPending,
     },

@@ -9,6 +9,7 @@ import { keys, useRunJob } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { imageUpdateMeta, stackMeta, stackPath } from '../lib/status';
+import { alsoPendingHint, dockerAlsoPending, waveLabel } from '../lib/updates';
 import { Badge, Button, ConfirmModal, IconGroup, Panel, Tag } from './ui';
 
 export function StackStatusBadge({ stack }: { stack: Pick<DockerStack, 'managed' | 'status' | 'running' | 'total'> }) {
@@ -135,6 +136,9 @@ export function StackActions({
   const all: StackAction[] = ['docker_up', 'docker_restart', 'docker_stop', 'docker_update', ...(recreate ? (['docker_recreate'] as const) : [])];
   const actions: StackAction[] = stack.status === 'down' ? ['docker_up'] : all;
   const highlight = (a: StackAction) => (a === 'docker_update' && stack.updates > 0 && !service) || a === 'docker_recreate';
+  // images waiting for the next wave that the update pulls too (homelab#450)
+  const alsoHint = alsoPendingHint(dockerAlsoPending(host, stack.name, service), 'docker');
+  const hint = (a: StackAction) => (a === 'docker_update' && alsoHint ? alsoHint : null);
   const start = (a: StackAction) =>
     run.mutate(
       { hostId: host.id, action: a, target: { stack: stack.name, service } },
@@ -164,7 +168,7 @@ export function StackActions({
             const label = a === 'docker_update' && stack.updates > 0 && !service ? `${actionText[a].label} (${stack.updates} MAJ)` : actionText[a].label;
             return {
               icon: actionText[a].icon,
-              title: w ? `${label} — impossible : ${w}` : label,
+              title: w ? `${label} — impossible : ${w}` : hint(a) ? `${label} — ${hint(a)}` : label,
               disabled: !!w || run.isPending,
               danger: a === 'docker_stop',
               onClick: (e) => {
@@ -184,6 +188,7 @@ export function StackActions({
               size="sm"
               icon={t.icon}
               variant={highlight(a) ? 'primary' : 'secondary'}
+              title={hint(a) ?? undefined}
               disabled={off || run.isPending}
               onClick={(e) => {
                 e.preventDefault();
@@ -343,6 +348,11 @@ export function DockerPanel({ host, running, onStarted }: { host: Host; running:
       )}
       <p className="border-t border-line px-4 py-2 text-xs text-muted">
         Docker {d.engine} · compose {d.compose} · images vérifiées {d.updatesCheckedAt ? timeAgo(d.updatesCheckedAt) : 'jamais'}
+        {(host.pending?.docker.length ?? 0) > 0 && (
+          <span title={host.pending.docker.map((p) => p.ref).join('\n')}>
+            {' · '}{host.pending.docker.length} image(s) en attente{waveLabel(host.pending.nextWave) && ` · ${waveLabel(host.pending.nextWave)}`}
+          </span>
+        )}
         {d.logs.available && (
           <>
             {' · '}

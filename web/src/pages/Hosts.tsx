@@ -384,6 +384,12 @@ export function Hosts() {
             Redémarrage à prévoir ensuite : {visibleSelected.filter((h) => h.aptSummary?.rebootPending).map((h) => h.name).join(', ')}.
           </p>
         )}
+        {visibleSelected.some((h) => (h.pending?.apt.length ?? 0) > 0) && (
+          // waiting for the next wave, installed too (homelab#450)
+          <p className="mt-3 text-sm text-zinc-300">
+            Paquets en attente de publication installés aussi : {visibleSelected.filter((h) => (h.pending?.apt.length ?? 0) > 0).map((h) => `${h.name} (${h.pending.apt.length})`).join(', ')}.
+          </p>
+        )}
         <p className="mt-3 text-xs text-muted">Les configurations locales modifiées sont conservées (--force-confold). Aucun redémarrage n'est effectué.</p>
       </ConfirmModal>
       <BulkSetupModal hosts={visibleSelected} open={setupModal} onClose={() => setSetupModal(false)} />

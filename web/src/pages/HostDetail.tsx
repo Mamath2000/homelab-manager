@@ -27,6 +27,7 @@ import type { LucideIcon } from 'lucide-react';
 import { dateTime, groupIps, jobTitle, timeAgo, uptime } from '../lib/format';
 import { keys, useAlertDays, useBackups, useHost, useHostJobs, useProbes, useRunJob, useStatus, useUpdateHostCache } from '../lib/queries';
 import { HostCard } from '../components/HostCard';
+import { alsoPendingHint, aptAlsoPending, waveLabel } from '../lib/updates';
 import { aptInfo, backupsInfo, cardColumn, cardState, cardText, dockerInfo, healthInfo, mqttInfo, probesInfo, recentDays, sessionsInfo, upsInfo, useExpandedCards, type CardInfo, type CardKey } from '../lib/hostCards';
 import { useHosts, useSites, useTags } from '../lib/queries';
 import { filterHosts, hostMatchesSearch, parseHostFilter } from '../lib/hostFilters';
@@ -100,6 +101,10 @@ function PackagesPanel({ host, upgrading, running, onStarted }: { host: Host; up
   const removes = host.apt?.fullUpgradeRemoves ?? [];
   const auto = autoUpgradeState(host);
   const autoInstalled = host.apt?.autoInstalled ?? [];
+  // waiting for the next wave (homelab#450): not listed nor counted, installed by a full upgrade
+  const waiting = host.pending?.apt ?? [];
+  const wave = waveLabel(host.pending?.nextWave ?? null);
+  const alsoAll = alsoPendingHint(aptAlsoPending(host), 'apt');
 
   const all = pkgs.length > 0 && selected.size === pkgs.length;
   const toggle = (n: string, on: boolean) =>
@@ -141,6 +146,7 @@ function PackagesPanel({ host, upgrading, running, onStarted }: { host: Host; up
             size="sm"
             icon={ArrowUpCircle}
             disabled={!canWrite || !host.online || running || (!selected.size && !host.aptSummary?.upgradable)}
+            title={selected.size ? undefined : alsoAll ?? undefined}
             loading={run.isPending && run.variables?.action === 'apt_upgrade'}
             onClick={() => selected.size
               ? run.mutate({ hostId: host.id, action: 'apt_upgrade', packages: [...selected] }, { onSuccess: () => setSelected(new Set()) })
@@ -151,8 +157,14 @@ function PackagesPanel({ host, upgrading, running, onStarted }: { host: Host; up
         </div>
       }
     >
-      {(rebootPkgs.length > 0 || (host.apt?.held.length ?? 0) > 0 || listsStale(host) || kept.length > 0) && (
+      {(rebootPkgs.length > 0 || (host.apt?.held.length ?? 0) > 0 || listsStale(host) || kept.length > 0 || waiting.length > 0) && (
         <div className="space-y-2 border-b border-line px-4 py-3 text-sm">
+          {waiting.length > 0 && (
+            <p className="flex flex-wrap items-center gap-2 text-muted" title={waiting.map((p) => `${p.name} ${p.current} → ${p.candidate}`).join('\n')}>
+              <History className="h-4 w-4" /> {waiting.length} en attente{wave && ` · ${wave}`}
+              <span className="text-xs">(installés aussi par « Tout mettre à jour »)</span>
+            </p>
+          )}
           {kept.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-amber-300">
               <ShieldAlert className="h-4 w-4" />
@@ -275,6 +287,12 @@ function PackagesPanel({ host, upgrading, running, onStarted }: { host: Host; up
       >
         <p className="mb-3">{kept.length} paquet(s) retenus seront mis à jour :</p>
         <div className="flex max-h-32 flex-wrap gap-1.5 overflow-auto">{kept.map((p) => <Tag key={p}>{p}</Tag>)}</div>
+        {waiting.length > 0 && (
+          <>
+            <p className="mb-3 mt-4">{waiting.length} paquet(s) en attente de publication seront aussi installés :</p>
+            <div className="flex max-h-32 flex-wrap gap-1.5 overflow-auto">{waiting.map((p) => <Tag key={p.name}>{p.name}</Tag>)}</div>
+          </>
+        )}
         {removes.length > 0 ? (
           <>
             <p className="mb-3 mt-4 text-amber-300">{removes.length} paquet(s) seront supprimés :</p>

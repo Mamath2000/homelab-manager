@@ -68,6 +68,8 @@ Un choix par ligne : **APT**, **Docker**, **Sauvegardes**.
 - APT : **Rechercher les mises à jour** et **Paquets système** (entité `update`) sur le sous-composant APT, **Tout vérifier** sur Homelab Manager (hôtes publiés en ligne) ;
 - Docker : **Vérifier les images Docker** sur l'hôte, **Images** (entité `update`) sur chaque stack.
 
+En [publication par vagues](configuration.md#publication-par-vagues), les entités ne montrent que les mises à jour publiées ; une recherche lancée depuis Home Assistant publie aussitôt le résultat des hôtes visés.
+
 Voir [Sécurité des commandes](#sécurité-des-commandes).
 
 ### Options

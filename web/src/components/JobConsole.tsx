@@ -34,6 +34,12 @@ export function JobConsole({ jobId, height = 'h-80', className }: { jobId: strin
           <span className="font-medium">{jobTitle(job)}</span>
           <span className="text-muted">· {job.hostName}</span>
           {job.packages.length > 0 && <span className="text-muted">· {job.packages.length} paquet(s)</span>}
+          {(job.alsoPending?.length ?? 0) > 0 && (
+            // installed too while waiting for the next wave (homelab#450)
+            <span className="text-amber-300" title={job.alsoPending!.join('\n')}>
+              · dont {job.alsoPending!.length} {job.action === 'docker_update' ? 'image(s)' : 'paquet(s)'} en attente de publication
+            </span>
+          )}
         </span>
         <span className="text-muted">
           {job.by && `par ${byLabel(job.by)} · `}

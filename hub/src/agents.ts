@@ -7,7 +7,7 @@ import type { FastifyRequest } from 'fastify';
 import { hosts } from './db.js';
 import { publish } from './events.js';
 import { hostDto, summarize } from './hostDto.js';
-import { maybeAutoUpdate } from './agentUpdate.js';
+import { loadAgentSettings, maybeAutoUpdate } from './agentUpdate.js';
 import { recentlyInstalled } from './installed.js';
 import { appendJobLog, createJob, failRunningJobs, finishJob, knownJobs, hasRunningJob, replaysJobs } from './jobs.js';
 import { cleanAutoReport, reconcileAutoUpgrade } from './autoUpgrade.js';
@@ -27,6 +27,9 @@ import { BROKER_SCHEMES, type AptReport, type HostDoc, type HostInfo, type HostP
 import { removeStackProbes } from './probes.js';
 import { carriedBy } from './roles.js';
 import { hostByCertificate, maybeRenewAgentCert } from './certRenew.js';
+import { promoteHost, releaseHost } from './updatePublication.js';
+import { cutoff, ingestApt, ingestDockerUpdates, publishedDocker, settleDockerPending } from './updateWaves.js';
+import { runWaveChecks } from './scheduler.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -263,6 +266,8 @@ export function registerAgentSocket(app: FastifyInstance) {
       }, 30_000);
 
       socket.on('message', async (raw) => {
+        // taken before any await: what a report brings was seen before the end of the job announced after it (homelab#450)
+        const receivedAt = Date.now();
         let msg: AgentMessage;
         try {
           msg = JSON.parse(raw.toString());
@@ -320,18 +325,24 @@ export function registerAgentSocket(app: FastifyInstance) {
               if (!isReport(msg.report)) return;
               {
                 const report = cleanAutoReport(msg.report);
-                const current = await hosts.findOne({ _id: host._id }, { projection: { apt: 1, recentlyInstalled: 1 } });
+                const current = await hosts.findOne({ _id: host._id }, { projection: { apt: 1, aptRaw: 1, aptPending: 1, recentlyInstalled: 1, updatesReleasedAt: 1 } });
+                const { publication } = await loadAgentSettings();
+                // the novelties wait for the next wave (updateWaves.ts)
+                const state = ingestApt(current ?? {}, report, receivedAt, cutoff(publication, receivedAt, current?.updatesReleasedAt));
                 await hosts.updateOne(
                   { _id: host._id },
                   {
                     $set: {
-                      apt: report,
-                      aptSummary: summarize(report),
-                      recentlyInstalled: recentlyInstalled(current?.apt, report, current?.recentlyInstalled),
+                      ...state,
+                      aptSummary: summarize(state.apt),
+                      // compared with the raw report: a waiting package installed by an upgrade shows as installed too
+                      recentlyInstalled: recentlyInstalled(current?.aptRaw ?? current?.apt, report, current?.recentlyInstalled),
                       lastSeenAt: new Date(),
                     },
                   },
                 );
+                // a manual check may have ended meanwhile
+                await promoteHost(host._id, receivedAt, publication);
               }
               await emitHost(host._id);
               // the choice of its options not in place yet (saved while offline, file changed by hand...)
@@ -343,11 +354,16 @@ export function registerAgentSocket(app: FastifyInstance) {
             case 'docker_report':
               if (!isDockerReport(msg.docker)) return;
               {
-                const current = await hosts.findOne({ _id: host._id }, { projection: { docker: 1, dockerUpdates: 1 } });
+                const current = await hosts.findOne({ _id: host._id }, { projection: { docker: 1, dockerUpdates: 1, dockerUpdatesRaw: 1, dockerPending: 1 } });
                 const recheck = staleRegistryCheck(current?.docker, msg.docker, current?.dockerUpdates);
+                // an image pulled up to the digest waiting for the wave: no longer waiting
+                const pending = current?.dockerPending?.length && current.dockerUpdatesRaw ? settleDockerPending(current.dockerPending, msg.docker) : null;
+                const settled = pending && pending.length !== current!.dockerPending!.length
+                  ? { dockerPending: pending, dockerUpdates: publishedDocker(current!.dockerUpdatesRaw!, pending) }
+                  : {};
                 await hosts.updateOne(
                   { _id: host._id },
-                  { $set: { docker: msg.docker, lastSeenAt: new Date(), ...(recheck ? { dockerRecheck: true } : {}) } },
+                  { $set: { docker: msg.docker, lastSeenAt: new Date(), ...settled, ...(recheck ? { dockerRecheck: true } : {}) } },
                 );
                 await emitHost(host._id);
                 await removeStackProbes(host._id, msg.docker.stacks.map((st) => st.name));
@@ -360,7 +376,13 @@ export function registerAgentSocket(app: FastifyInstance) {
               break;
             case 'docker_updates':
               if (!isDockerUpdates(msg.updates)) return;
-              await hosts.updateOne({ _id: host._id }, { $set: { dockerUpdates: msg.updates }, $unset: { dockerRecheck: '' } });
+              {
+                const current = await hosts.findOne({ _id: host._id }, { projection: { docker: 1, dockerUpdates: 1, dockerUpdatesRaw: 1, dockerPending: 1, updatesReleasedAt: 1 } });
+                const { publication } = await loadAgentSettings();
+                const state = ingestDockerUpdates(current ?? {}, msg.updates, receivedAt, cutoff(publication, receivedAt, current?.updatesReleasedAt));
+                await hosts.updateOne({ _id: host._id }, { $set: state, $unset: { dockerRecheck: '' } });
+                await promoteHost(host._id, receivedAt, publication);
+              }
               await emitHost(host._id);
               break;
             case 'ha_backups':
@@ -431,8 +453,14 @@ export function registerAgentSocket(app: FastifyInstance) {
                 // the mount read by a database restore goes with its job
                 if (job?.action === 'db_restore') settleMount(log).catch((err) => log.warn({ err }, 'PBS mount reconciliation failed'));
                 if (job?.action === 'setup_apply') checkHostSetup(host._id).catch((err) => log.warn({ err }, 'standardisation check failed'));
+                // a manual check publishes what it found at once, waves or not (homelab#450)
+                if ((job?.action === 'apt_update' || job?.action === 'docker_check') && (job.trigger === 'manual' || job.trigger === 'homeassistant')) {
+                  if (await releaseHost(host._id, receivedAt, (await loadAgentSettings()).publication)) await emitHost(host._id);
+                }
                 // a report received during the job (docker_update...) may have left a registry check due
                 await dockerRecheck(host._id);
+                // waves: the registry check follows the apt-get update of the same slot (one job at a time)
+                if (job?.action === 'apt_update' && job.trigger === 'schedule') await runWaveChecks(log, host._id);
               }
               break;
             case 'jobs_known':

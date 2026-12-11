@@ -10,6 +10,8 @@ import { sessionSummary } from './sessions.js';
 import { carriedBy } from './roles.js';
 import { roleView } from './roleView.js';
 import { hostLogs } from './logs.js';
+import { pendingDto, publicationSetting } from './updatePublication.js';
+import { nextWave } from './updateWaves.js';
 
 export function summarize(report: AptReport): AptSummary {
   return {
@@ -78,6 +80,8 @@ export function hostDto(h: HostDoc) {
     // computed on read so that reports stored by older hub versions are covered too
     apt: h.apt ? { ...h.apt, upgradable: h.apt.upgradable.map((p) => ({ ...p, reboot: needsReboot(p.name) })) } : null,
     aptSummary: h.apt ? summarize(h.apt) : null,
+    // what waits for the next wave (homelab#450): shown in the detail of the host only, counted nowhere
+    pending: { ...pendingDto(h), nextWave: nextWave(publicationSetting(), Date.now()) },
     // compose stacks, with the update state of each service (null without Docker)
     docker,
     dockerSummary: dockerSummary(docker),

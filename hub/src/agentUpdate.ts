@@ -5,12 +5,16 @@ import { config } from './config.js';
 import { hosts, settings } from './db.js';
 import { createJob, hasRunningJob } from './jobs.js';
 import type { AgentSettings, HostDoc } from './types.js';
+import { rememberPublication } from './updatePublication.js';
+import { CONTINUOUS, cleanPublication } from './updateWaves.js';
 
 const RETRY_MS = 3600 * 1000;
 
 export async function loadAgentSettings(): Promise<AgentSettings> {
   const s = (await settings.findOne({ _id: 'agents' })) as AgentSettings | null;
-  return { _id: 'agents', autoUpdate: s?.autoUpdate ?? true, hubUrl: s?.hubUrl ?? '', agentPort: s?.agentPort ?? config.agentTlsPort, tailscaleHub: s?.tailscaleHub ?? '', checkIntervalHours: s?.checkIntervalHours ?? 12 };
+  const publication = cleanPublication(s?.publication) ?? CONTINUOUS;
+  rememberPublication(publication);
+  return { _id: 'agents', autoUpdate: s?.autoUpdate ?? true, hubUrl: s?.hubUrl ?? '', agentPort: s?.agentPort ?? config.agentTlsPort, tailscaleHub: s?.tailscaleHub ?? '', checkIntervalHours: s?.checkIntervalHours ?? 12, publication };
 }
 
 export function canSelfUpdate(h: HostDoc) {

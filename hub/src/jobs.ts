@@ -5,6 +5,7 @@ import { auditContext, jobBy, recordAudit } from './audit.js';
 import { hosts, jobs } from './db.js';
 import { publish } from './events.js';
 import type { DbRestoreInfo, HostDoc, JobAction, JobDoc, SetupOption } from './types.js';
+import { pendingInstalledByApt, pendingPulledByDocker } from './updateWaves.js';
 
 const MAX_LOG = 512 * 1024;
 const PKG_RE = /^[a-z0-9][a-z0-9+.\-:]*$/;
@@ -47,6 +48,7 @@ export function jobDto(j: JobDoc, withLog = false) {
     autoEnabled: j.autoEnabled ?? null,
     logCollect: j.logCollect ?? null,
     dbRestore: j.dbRestore ?? null,
+    alsoPending: j.alsoPending ?? [],
     installTarget: j.installTarget ? { cluster: j.installTarget.cluster, vmid: j.installTarget.vmid, node: j.installTarget.node ?? null, hostId: j.installTarget.hostId.toHexString() } : null,
     trigger: j.trigger,
     by: j.by ?? null,
@@ -121,8 +123,15 @@ function auditJob(job: JobDoc) {
   });
 }
 
+// What waits for the next wave and an upgrade installs too (homelab#450): shown with the job.
+export function alsoPending(host: Pick<HostDoc, 'aptPending' | 'dockerPending' | 'docker'>, action: JobAction, packages: string[], target: Pick<JobTarget, 'stack' | 'service'> = {}) {
+  if (action === 'docker_update' && target.stack) return pendingPulledByDocker(host.docker, host.dockerPending, target.stack, target.service);
+  return pendingInstalledByApt(action, packages, host.aptPending);
+}
+
 export async function createJob(host: HostDoc, action: JobAction, packages: string[], trigger: JobDoc['trigger'], target: JobTarget = {}) {
   const by = launchedBy(trigger);
+  const pending = alsoPending(host, action, packages, target);
   const job: JobDoc = {
     _id: target.jobId ?? new ObjectId(),
     hostId: host._id,
@@ -139,6 +148,7 @@ export async function createJob(host: HostDoc, action: JobAction, packages: stri
     ...(target.logCollectInfo ? { logCollect: target.logCollectInfo } : {}),
     ...(target.installTarget ? { installTarget: target.installTarget } : {}),
     ...(target.dbRestoreInfo ? { dbRestore: target.dbRestoreInfo } : {}),
+    ...(pending.length ? { alsoPending: pending } : {}),
     trigger,
     ...(by ? { by: jobBy(by.actor) } : {}),
     status: 'running',

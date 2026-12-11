@@ -21,7 +21,7 @@ Interface unique pour administrer les serveurs, VM et LXC du homelab. Un **hub**
 - **Actions** : `apt-get update`, mise à jour de tout ou de paquets choisis (`apt-get upgrade`), sur un hôte ou plusieurs à la fois, avec les logs en direct.
 - **Mise à jour complète** (`apt-get full-upgrade`) : quand des paquets sont retenus par la mise à jour normale, la carte Paquets de l'hôte les liste et la propose, après une confirmation qui montre aussi les paquets qui seraient supprimés. Un hôte à la fois.
 - **Vue par paquet** : voir sur quels hôtes un paquet est en retard et le mettre à jour partout en un clic.
-- **Vérification planifiée** : `apt-get update` automatique toutes les 12 h.
+- **Vérification planifiée** : `apt-get update` automatique toutes les 12 h, ou **publication par vagues** (1 à 3 par jour) : les nouveautés attendent la vague suivante, sauf les correctifs de sécurité et le résultat d'une recherche manuelle (voir [Publication par vagues](configuration.md#publication-par-vagues)).
 - **Nettoyage** : paquets inutiles (anciens noyaux, dépendances orphelines) supprimables via `apt autoremove`.
 - **Mises à jour de sécurité automatiques** (par hôte) : une case des options de l'hôte fait installer et configurer `unattended-upgrades` par l'agent, limité aux dépôts de sécurité et sans redémarrage automatique ; voir [Créer des éléments](creer-des-elements.md#mises-à-jour-de-sécurité-automatiques).
 - **Historique** des tâches et de leurs sorties (90 jours).

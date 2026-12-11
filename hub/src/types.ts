@@ -1,6 +1,7 @@
 import type { ObjectId } from 'mongodb';
 import type { SessionReport } from './sessions.js';
 import type { UpsReport } from './ups.js';
+import type { PendingImage, PendingPackage, UpdatePublication } from './updateWaves.js';
 
 export interface Package {
   name: string;
@@ -387,8 +388,12 @@ export interface HostDoc {
   // packages upgraded during the last 24 h (see installed.ts)
   recentlyInstalled?: InstalledPackage[];
   info?: HostInfo;
+  // published report (updateWaves.ts, homelab#450): the raw one without the packages waiting for the next wave
   apt?: AptReport;
   aptSummary?: AptSummary;
+  // the last report as the agent sent it, and the packages waiting for the next wave (absent: stored by an older hub)
+  aptRaw?: AptReport;
+  aptPending?: PendingPackage[];
   docker?: DockerReport;
   ups?: UpsReport;
   health?: HealthSnapshot;
@@ -401,6 +406,11 @@ export interface HostDoc {
   sessions?: SessionReport;
   dockerUpdates?: DockerUpdates;
   lastDockerAutoCheckAt?: Date;
+  // the last registry check as the agent sent it, and the digests waiting for the next wave (dockerUpdates: the published one)
+  dockerUpdatesRaw?: DockerUpdates;
+  dockerPending?: PendingImage[];
+  // end of the last manual check: what was seen until then is published, waves or not
+  updatesReleasedAt?: Date;
   // local images changed since the last registry check: a docker_check is due as soon as the host is free
   dockerRecheck?: boolean;
   // compose stacks managed elsewhere (own update system...): listed, but no state nor action
@@ -648,6 +658,8 @@ export interface JobDoc {
   // agent_install: the CT and the host it becomes (the enrollment code is never stored)
   installTarget?: { cluster: string; vmid: number; node?: string; hostId: ObjectId };
   trigger: 'manual' | 'schedule' | 'retry' | 'homeassistant' | 'enroll';
+  // upgrades: what waits for the next wave and the job installs too (APT package names, Docker image references)
+  alsoPending?: string[];
   // who launched it (manual and Home Assistant jobs; none for the planned ones)
   by?: JobBy;
   status: JobStatus;
@@ -818,8 +830,10 @@ export interface AgentSettings {
   agentPort: number;
   // host name or IP of the hub on the tailnet, typed by hand; empty: the Tailscale access network is not offered
   tailscaleHub: string;
-  // how often the hub asks each agent to run `apt-get update` (0 = never)
+  // how often the hub asks each agent to run `apt-get update` (0 = never); not used in waves
   checkIntervalHours: number;
+  // publication of the updates: as they come, or in waves (updateWaves.ts, homelab#450)
+  publication: UpdatePublication;
 }
 
 export type HaLevel = 'minimal' | 'standard' | 'full';

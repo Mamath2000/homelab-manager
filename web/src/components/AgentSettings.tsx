@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Lock } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, type UpdatePublication } from '../lib/api';
 import { useAgentTls } from '../lib/agentTls';
 import { useToast } from '../lib/toast';
 import { SettingsFormActions } from './SettingsForm';
@@ -76,23 +76,35 @@ export function AgentAutoUpdate({ children }: { children?: (actions: ReactNode) 
   );
 }
 
-// Hub address and TLS port given to the agents, interval of the automatic apt-get update.
+// Times proposed when the number of waves is picked (homelab#450)
+const WAVE_PRESETS: Record<number, string[]> = { 1: ['11:00'], 2: ['11:00', '17:00'], 3: ['08:00', '13:00', '18:00'] };
+const wavesOf = (p?: UpdatePublication) => (p?.mode === 'waves' ? p.times : []);
+const publicationOf = (times: string[]): UpdatePublication => (times.length ? { mode: 'waves', times: [...times].sort() } : { mode: 'continuous' });
+
+// Hub address and TLS port given to the agents, interval of the automatic apt-get update, publication of the updates.
 export function AgentHubSettings() {
   const qc = useQueryClient();
   const toast = useToast();
   const { data } = useQuery({ queryKey: ['settings', 'agents'], queryFn: api.agentSettings });
   // local draft once edited, server values until then
-  const [draft, setDraft] = useState<{ hubUrl: string; agentPort: string; tailscaleHub: string; checkIntervalHours: string } | null>(null);
+  // times: the waves (empty: as they come)
+  const [draft, setDraft] = useState<{ hubUrl: string; agentPort: string; tailscaleHub: string; checkIntervalHours: string; times: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const form = draft ?? {
     hubUrl: data?.hubUrl ?? '',
     agentPort: String(data?.agentPort ?? 3443),
     tailscaleHub: data?.tailscaleHub ?? '',
     checkIntervalHours: String(data?.checkIntervalHours ?? 0),
+    times: wavesOf(data?.publication),
   };
+  const timesValid = form.times.every((t) => /^\d\d:\d\d$/.test(t)) && new Set(form.times).size === form.times.length;
 
   const save = async () => {
     if (!data) return false;
+    if (!timesValid) {
+      toast.error('Heures des vagues en double ou incomplètes');
+      return false;
+    }
     setBusy(true);
     try {
       qc.setQueryData(['settings', 'agents'], await api.saveAgentSettings({
@@ -100,6 +112,7 @@ export function AgentHubSettings() {
         agentPort: Number(form.agentPort),
         tailscaleHub: form.tailscaleHub,
         checkIntervalHours: Number(form.checkIntervalHours),
+        publication: publicationOf(form.times),
       }));
       setDraft(null);
       toast.success('Paramètres des agents enregistrés');
@@ -116,7 +129,8 @@ export function AgentHubSettings() {
     form.hubUrl !== data.hubUrl ||
     form.agentPort !== String(data.agentPort) ||
     form.tailscaleHub !== data.tailscaleHub ||
-    form.checkIntervalHours !== String(data.checkIntervalHours)
+    form.checkIntervalHours !== String(data.checkIntervalHours) ||
+    JSON.stringify(publicationOf(form.times)) !== JSON.stringify(data.publication)
   );
   useSettingsDraft(dirty, save, discard);
   if (!data) return null;
@@ -173,10 +187,54 @@ export function AgentHubSettings() {
           max={720}
           required
           value={form.checkIntervalHours}
+          disabled={form.times.length > 0}
           onChange={(e) => setDraft({ ...form, checkIntervalHours: e.target.value })}
         />
-        <span className="mt-1 block text-xs text-zinc-500">Fréquence de l'apt-get update lancé sur chaque hôte. 0 : désactivé.</span>
+        <span className="mt-1 block text-xs text-zinc-500">
+          {form.times.length > 0
+            ? 'Non utilisée en vagues : la recherche est lancée sur tous les hôtes 30 min avant chaque vague.'
+            : "Fréquence de l'apt-get update et de la vérification des images Docker sur chaque hôte. 0 : désactivé."}
+        </span>
       </label>
+      <div>
+        <label className="block">
+          <span className="mb-1.5 block text-xs font-medium text-muted">Publication des mises à jour</span>
+          <select
+            className="input w-56"
+            value={form.times.length}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              setDraft({ ...form, times: n === form.times.length ? form.times : (WAVE_PRESETS[n] ?? []) });
+            }}
+          >
+            <option value={0}>Au fil de l'eau</option>
+            <option value={1}>1 vague par jour</option>
+            <option value={2}>2 vagues par jour</option>
+            <option value={3}>3 vagues par jour</option>
+          </select>
+        </label>
+        {form.times.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {form.times.map((t, i) => (
+              <input
+                key={i}
+                type="time"
+                aria-label={`Heure de la vague ${i + 1}`}
+                className="input w-28 font-mono text-xs"
+                value={t}
+                required
+                onChange={(e) => setDraft({ ...form, times: form.times.map((x, j) => (j === i ? e.target.value : x)) })}
+              />
+            ))}
+          </div>
+        )}
+        <span className="mt-1 block text-xs text-zinc-500">
+          {form.times.length > 0
+            ? "Chaque jour, fuseau du hub. Une nouveauté attend la vague suivante (compteurs, listes, alertes, Home Assistant) ; les correctifs de sécurité APT et le résultat d'une recherche lancée à la main sont publiés tout de suite."
+            : 'Chaque nouveauté est publiée dès que le hub la reçoit.'}
+          {!timesValid && <span className="block text-red-400">Heures en double ou incomplètes.</span>}
+        </span>
+      </div>
       <SettingsFormActions dirty={dirty} saving={busy} onSave={() => void save()} onCancel={discard} />
     </form>
   );

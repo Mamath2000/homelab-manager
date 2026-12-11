@@ -428,6 +428,12 @@ export interface Host {
   info: HostInfo | null;
   apt: AptReport | null;
   aptSummary: AptSummary | null;
+  // waiting for the next wave (homelab#450): shown in the detail of the host only; nextWave null: published as they come
+  pending: {
+    apt: { name: string; current: string; candidate: string; seenAt: number }[];
+    docker: { ref: string; seenAt: number }[];
+    nextWave: number | null;
+  };
   docker: DockerView | null;
   dockerSummary: DockerSummary | null;
   // UPS monitored by NUT on the host, null: none
@@ -582,6 +588,8 @@ export interface Job {
   // db_restore: what is restored where (hub/src/dbRestore.ts)
   dbRestore?: { kind: 'mongodb' | 'postgres'; source: string; target: string; container?: string } | null;
   trigger: 'manual' | 'schedule' | 'retry' | 'homeassistant' | 'enroll';
+  // upgrades: what waited for the next wave and the job installs too (package names, image references)
+  alsoPending?: string[];
   // who launched it (manual and Home Assistant jobs)
   by?: JobBy | null;
   status: JobStatus;
@@ -837,10 +845,14 @@ export interface HomeAssistantInput {
   groupBySite?: boolean;
 }
 
+// Publication of the updates (hub/src/updateWaves.ts): as they come, or 1 to 3 waves a day (HH:MM, time zone of the hub)
+export type UpdatePublication = { mode: 'continuous' } | { mode: 'waves'; times: string[] };
+
 export interface AgentSettings {
   autoUpdate: boolean;
   hubUrl: string; // empty: the address used in the browser
-  checkIntervalHours: number;
+  checkIntervalHours: number; // not used in waves
+  publication: UpdatePublication;
   agentPort: number; // TLS port given to the agents (published port of the hub)
   tailscaleHub: string; // hub on the tailnet (host or IP); empty: the Tailscale access network is not offered
   // signed: release signature checked by the agents (unsigned: development build)
@@ -2269,7 +2281,7 @@ export const api = {
     request<HaPreview>('POST', `/api/settings/homeassistant/${encodeURIComponent(id)}/preview`, body),
 
   agentSettings: () => request<AgentSettings>('GET', '/api/settings/agents'),
-  saveAgentSettings: (patch: Partial<Pick<AgentSettings, 'autoUpdate' | 'hubUrl' | 'checkIntervalHours' | 'agentPort' | 'tailscaleHub'>>) =>
+  saveAgentSettings: (patch: Partial<Pick<AgentSettings, 'autoUpdate' | 'hubUrl' | 'checkIntervalHours' | 'agentPort' | 'tailscaleHub' | 'publication'>>) =>
     request<AgentSettings>('PUT', '/api/settings/agents', patch),
 
   jobs: (limit = 100) => request<Job[]>('GET', `/api/jobs?limit=${limit}`),
