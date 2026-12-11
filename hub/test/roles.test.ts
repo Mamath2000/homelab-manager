@@ -7,10 +7,11 @@ import { fromLegacy, newRoleId, pbsRoles, ROLE_DEFS, roleConflict, carrierDelete
 import { clusterOf, roleOf } from '../src/pve.js';
 import { roleView } from '../src/roleView.js';
 import { configError, registerRoleRoutes, toConfig } from '../src/routes/roles.js';
-import { matchHaBroker, roleOfLegacy } from '../src/homeassistant/migrate.js';
+import { matchHaBroker, roleOfLegacy, withPublication } from '../src/homeassistant/migrate.js';
+import { DEFAULT_PUBLICATION, FULL_PUBLICATION, publicationOfDetail } from '../src/homeassistant/publication.js';
 import { haError, haRoleName, registerHomeAssistantRoutes, toHaConfig } from '../src/routes/homeassistant.js';
 import type { HomeAssistantBridges } from '../src/homeassistant/bridge.js';
-import type { MqttBroker, MqttBrokerConfig, OmadaControllerConfig, PbsRemoteSettings, PbsSettings, RoleDoc } from '../src/types.js';
+import type { HomeAssistantConfig, MqttBroker, MqttBrokerConfig, OmadaControllerConfig, PbsRemoteSettings, PbsSettings, RoleDoc } from '../src/types.js';
 
 const broker = (name: string, hostId: ObjectId, port = 1883): RoleDoc => ({
   _id: newRoleId(name, () => false),
@@ -126,7 +127,7 @@ test('roles: Home Assistant, one role per broker, a site for a role of a site, t
   assert.equal(full.siteId, undefined);
   assert.equal(full.groupBySite, true);
   assert.equal(full.publicUrl, 'https://hlm.lan');
-  assert.deepEqual(full.detail, { level: 'minimal', sections: [] });
+  assert.deepEqual(full.publication, DEFAULT_PUBLICATION);
   assert.equal(haRoleName('site', 'Jarsay'), 'Home Assistant — Jarsay');
   assert.equal(haRoleName('full'), 'Home Assistant');
 });
@@ -138,10 +139,17 @@ test('roles: the bridge of the settings becomes a role of the whole homelab, sam
     'home-assistant',
     new Date(0),
   );
-  assert.deepEqual(r.config, { brokerId: 'mqtt-vouille', mode: 'full', topic: 'hlm', discoveryPrefix: 'ha', publicUrl: 'https://hlm.lan', detail: { level: 'standard', sections: [] }, groupBySite: true });
+  assert.deepEqual(r.config, { brokerId: 'mqtt-vouille', mode: 'full', topic: 'hlm', discoveryPrefix: 'ha', publicUrl: 'https://hlm.lan', publication: publicationOfDetail({ level: 'standard', sections: [] }), groupBySite: true });
   assert.equal(r.carrier.kind, 'hub');
   // saved before the levels (0.4): minimal
-  assert.deepEqual(roleOfLegacy({ _id: 'homeassistant', enabled: true, broker: '', username: '', password: '', topic: '', discoveryPrefix: '', publicUrl: '' }, 'b', 'x', new Date(0)).config.detail, { level: 'minimal', sections: [] });
+  assert.deepEqual(roleOfLegacy({ _id: 'homeassistant', enabled: true, broker: '', username: '', password: '', topic: '', discoveryPrefix: '', publicUrl: '' }, 'b', 'x', new Date(0)).config.publication, publicationOfDetail({ level: 'minimal', sections: [] }));
+  // a role from before homelab#448: its level of detail is converted once
+  const { publication: _p, ...old } = r.config;
+  assert.deepEqual(withPublication({ ...old, detail: { level: 'full', sections: [] } } as HomeAssistantConfig)!, { ...old, publication: FULL_PUBLICATION });
+  assert.equal(withPublication(r.config), null);
+  // the shape of the abandoned first lot 1 takes the defaults
+  const lot1 = { preset: 'standard', summary: { counters: true, tops: true }, hosts: { mode: 'all', tags: [], parts: ['apt'] } };
+  assert.deepEqual(withPublication({ ...old, publication: lot1 } as unknown as HomeAssistantConfig)!.publication, DEFAULT_PUBLICATION);
 });
 
 test('roles: a Proxmox VE cluster is a pve-cluster role carried by its node, its id kept', () => {

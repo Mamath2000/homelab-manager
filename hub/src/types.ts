@@ -830,6 +830,34 @@ export interface HaDetail {
   sections: HaSection[];
 }
 
+// the only actions Home Assistant may run through MQTT (see MQTT_ACTIONS)
+export type MqttAction = 'apt_update' | 'apt_upgrade' | 'docker_check' | 'docker_update' | 'agent_update';
+
+// The domains a role publishes line by line, and what it publishes of each: none, one entity on the root and the sites
+// (summary), or a device per host with its sub-components (hosts).
+export type HaLine = 'apt' | 'docker' | 'backup';
+export type HaLineMode = 'none' | 'summary' | 'hosts';
+
+// A role of the hub published to a Home Assistant (omada-controller or esphome): its alerts only, or every device it
+// sees (sensors: CPU and memory of the Omada ones).
+export type HaRoleMode = 'alerts' | 'devices';
+export interface HaRolePublication {
+  id: string; // role id
+  mode: HaRoleMode;
+  sensors: boolean;
+}
+
+// What a home-assistant role publishes (homeassistant/publication.ts, homelab#448). The alerts are always published.
+export interface HaPublication {
+  tops: boolean; // top 5 CPU / memory / disk on the root
+  lines: Record<HaLine, HaLineMode>;
+  // the updates of a line, published with its devices only (mode hosts)
+  actions: { apt: boolean; docker: boolean };
+  // ups, sessions: bring their hosts; diagnostics, agentUpdate: on the published hosts
+  options: { ups: boolean; sessions: boolean; diagnostics: boolean; agentUpdate: boolean };
+  roles: HaRolePublication[]; // none by default
+}
+
 // The Home Assistant bridge as it was before the roles (settings._id 'homeassistant', one for the whole homelab): read
 // once by migrateHaSettings, which makes it a home-assistant role (homelab#361).
 export interface LegacyHomeAssistantSettings {
@@ -1661,7 +1689,9 @@ export interface HomeAssistantConfig {
   topic: string; // prefix of the state / command topics
   discoveryPrefix: string;
   publicUrl: string; // link to the UI in Home Assistant ("Visit"); empty: the hub URL of the agent settings
-  detail: HaDetail; // entities published
+  publication: HaPublication; // devices and entities published
+  // level of detail of before homelab#448, converted at start (migrateHaSettings)
+  detail?: HaDetail;
   groupBySite?: boolean;
 }
 

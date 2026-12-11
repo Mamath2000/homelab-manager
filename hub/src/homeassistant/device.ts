@@ -1,21 +1,26 @@
 // What the blocks of the discovery share: constants, topics, types and the builder of a device.
-import type { EquipmentDoc, HaDetail, HaSection, HostDoc, JobAction, ProbeDoc, ProbeTarget } from '../types.js';
+import type { EquipmentDoc, HaPublication, HostDoc, JobAction, MqttAction, ProbeDoc } from '../types.js';
 import type { HostStatus } from '../monitoring.js';
 import type { Alert } from './alerts.js';
+import { actionsOf } from './publication.js';
+import type { RoleState } from './roles.js';
 
 // Actions Home Assistant may run through MQTT: the updates only (F-03). Whoever can write on the broker may send
 // them (MQTT does not say who), so neither a reboot, a stop or a restart of a stack, nor a cleanup of packages.
-export const MQTT_ACTIONS: readonly JobAction[] = ['apt_update', 'apt_upgrade', 'docker_check', 'docker_update', 'agent_update'];
-export const mqttActionAllowed = (a: JobAction) => MQTT_ACTIONS.includes(a);
+export const MQTT_ACTIONS: readonly MqttAction[] = ['apt_update', 'apt_upgrade', 'docker_check', 'docker_update', 'agent_update'];
+export const mqttActionAllowed = (a: JobAction) => (MQTT_ACTIONS as readonly JobAction[]).includes(a);
 
 export const PRESS = 'PRESS';
 export const INSTALL = 'INSTALL';
 export const ROOT_ID = 'homelab_manager';
 // all the hub's configs under one node id: <prefix>/device/homelab/<object id>/config
 export const NODE_ID = 'homelab';
-// device id of a site, of an equipment
+// device id of a site
 export const SITE_PREFIX = 'hm_site_';
+// device id of what a role publishes: an equipment, or a device it sees that is not one
 export const EQUIPMENT_PREFIX = 'hm_eq_';
+export const OMADA_PREFIX = 'hm_omada_';
+export const ESPHOME_PREFIX = 'hm_esp_';
 
 // topic segment of the root device; no host gets it
 export const ROOT_KEY = 'manager';
@@ -80,16 +85,6 @@ export interface EquipmentState {
   probes: ProbeDoc[];
 }
 
-// What a probe checks, in a few words for the attributes of its entity
-function targetText(t: ProbeTarget) {
-  switch (t.type) {
-    case 'mqtt': return `${t.brokerId} · ${t.topic}`;
-    case 'ping': return t.host;
-    case 'tcp': return `${t.host}:${t.port}`;
-    case 'http': return t.url;
-  }
-}
-
 export interface Command {
   payload: string;
   action: JobAction;
@@ -111,10 +106,12 @@ export interface BuildOptions {
   discoveryPrefix: string;
   version: string;
   hubUrl?: string;
-  // entities published (see detail.ts); absent: everything
-  detail?: HaDetail;
-  // equipments (published with the section `equipments`) and the sites of the homelab
+  // what is published (see publication.ts); absent: everything (FULL_PUBLICATION)
+  publication?: HaPublication;
+  // equipments and the sites of the homelab
   equipments?: EquipmentState[];
+  // the roles the publication names, with the devices they see
+  roles?: RoleState[];
   sites?: { id: string; name: string }[];
   // a device per site between the root and its hosts / equipments (not with siteId)
   groupBySite?: boolean;
@@ -133,7 +130,8 @@ export interface BuildOptions {
 type Component = Record<string, unknown>;
 
 // device a host / equipment hangs from: its site when grouped and known, else the root
-export function createContext(opts: BuildOptions, global: Set<HaSection>) {
+export function createContext(opts: BuildOptions, pub: HaPublication) {
+  const actions = actionsOf(pub);
   const { topic, discoveryPrefix, version, sites = [], siteId } = opts;
   const groupBySite = !siteId && !!opts.groupBySite;
   const devices: Device[] = [];
@@ -142,16 +140,16 @@ export function createContext(opts: BuildOptions, global: Set<HaSection>) {
   const origin = { name: 'Homelab Manager', sw_version: version, support_url: 'https://github.com/Mamath2000/homelab-manager' };
 
   // extra: availability topics on top of the hub's (all must be available)
-  // sec: sections published for this device; without 'diagnostics' / 'actions' those entities are left out
+  // diagnostic entities and actions are left out unless published; extra.unique_id: an entity that keeps the id it has
+  // on another device
   function device(
     id: string,
     key: string,
     info: Record<string, unknown>,
     extra: { topic: string; payload_available: string; payload_not_available: string }[] = [],
-    sec: Set<HaSection> = global,
   ) {
     const t = (entity: string, suffix = 'state') => `${topic}/${key}/${entity}/${suffix}`;
-    const hidden = (c: Component) => c.entity_category === 'diagnostic' && !sec.has('diagnostics');
+    const hidden = (c: Component) => c.entity_category === 'diagnostic' && !pub.options.diagnostics;
     const components: Record<string, Component> = {};
     const states: [string, string][] = [];
     const add = (key: string, platform: string, name: string, extra: Component) => {
@@ -168,10 +166,11 @@ export function createContext(opts: BuildOptions, global: Set<HaSection>) {
       attributes(key: string, value: unknown) {
         states.push([t(key, 'attributes'), JSON.stringify(value)]);
       },
-      binary(key: string, name: string, on: boolean, extra: Component = {}) {
+      binary(key: string, name: string, on: boolean | null, extra: Component = {}) {
         if (hidden(extra)) return;
         add(key, 'binary_sensor', name, { state_topic: t(key), payload_on: 'ON', payload_off: 'OFF', ...extra });
-        states.push([t(key), on ? 'ON' : 'OFF']);
+        // "None": Home Assistant shows "unknown"
+        states.push([t(key), on === null ? 'None' : on ? 'ON' : 'OFF']);
       },
       // count + "problem" flag, details as attributes
       alerts(list: Alert[], extra: Component = {}) {
@@ -186,33 +185,13 @@ export function createContext(opts: BuildOptions, global: Set<HaSection>) {
         })]);
         dev.binary('problem', 'Problème', list.length > 0, { device_class: 'problem', ...extra });
       },
-      // up / down; unavailable when the probe cannot be read (unknown: the service is not judged). The hub measures
-      // it, whatever the agent does: the availability of the device (connectivity of the host) does not apply.
-      probe(p: ProbeDoc, readable: boolean) {
-        const key = `probe_${p._id.toHexString()}`;
-        // ends with /state like the other states: the bridge removes the retained ones nothing publishes any more
-        const available = `${key}_available`;
-        add(key, 'binary_sensor', p.name, {
-          state_topic: t(key), payload_on: 'ON', payload_off: 'OFF', device_class: 'connectivity', json_attributes_topic: t(key, 'attributes'),
-          availability: [...availability, { topic: t(available), payload_available: 'ON', payload_not_available: 'OFF' }],
-          availability_mode: 'all',
-        });
-        states.push([t(key), p.state === 'up' ? 'ON' : 'OFF']);
-        states.push([t(available), readable ? 'ON' : 'OFF']);
-        dev.attributes(key, {
-          type: p.target.type,
-          target: targetText(p.target),
-          since: p.since ? new Date(p.since).toISOString() : null,
-          message: p.message ?? null,
-        });
-      },
       button(key: string, name: string, cmd: Omit<Command, 'payload'>, extra: Component = {}) {
-        if (!sec.has('actions') || !mqttActionAllowed(cmd.action)) return;
+        if (!actions.has(cmd.action)) return;
         add(key, 'button', name, { command_topic: t(key, 'set'), payload_press: PRESS, ...extra });
         commands.set(t(key, 'set'), { payload: PRESS, ...cmd });
       },
       update(key: string, name: string, state: Record<string, unknown>, cmd: Omit<Command, 'payload'>, extra: Component = {}) {
-        if (!sec.has('actions') || !mqttActionAllowed(cmd.action)) return;
+        if (!actions.has(cmd.action)) return;
         add(key, 'update', name, { state_topic: t(key), command_topic: t(key, 'set'), payload_install: INSTALL, ...extra });
         states.push([t(key), JSON.stringify(state)]);
         commands.set(t(key, 'set'), { payload: INSTALL, ...cmd });
@@ -251,7 +230,7 @@ export function createContext(opts: BuildOptions, global: Set<HaSection>) {
   // a role of a site publishes the hosts and equipments of that site only: the others are left out of the totals
   const inScope = (s?: string) => !siteId || s === siteId;
 
-  return { opts, global, groupBySite, inScope, devices, commands, availability, device, parentOf, toSite, allAlerts, siteAlerts };
+  return { opts, pub, actions, groupBySite, inScope, devices, commands, availability, device, parentOf, toSite, allAlerts, siteAlerts };
 }
 
 export type Context = ReturnType<typeof createContext>;

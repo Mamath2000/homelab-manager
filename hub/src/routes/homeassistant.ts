@@ -3,29 +3,30 @@ import { settingsDiff } from '../audit.js';
 import { loadSites } from '../catalog.js';
 import { roles } from '../db.js';
 import { bridgeOf, brokerOnline, loadHaBridgeSettings, previewBridge, type HomeAssistantBridges } from '../homeassistant/bridge.js';
-import { HA_PRESETS, HA_SECTIONS, normalizeDetail } from '../homeassistant/detail.js';
+import { HA_LINE_MODES, HA_LINES, HA_OPTIONS, HA_ROLE_MODES, normalizePublication } from '../homeassistant/publication.js';
 import { SAFE_URL } from '../hubUrl.js';
 import { rolesSaved } from '../roleEvents.js';
 import { allRoles, haRoles, newRoleId, roleConflict } from '../roles.js';
-import type { HaDetail, HomeAssistantConfig, HomeAssistantRole, MqttBrokerRole } from '../types.js';
+import type { HaPublication, HomeAssistantConfig, HomeAssistantRole, MqttBrokerRole } from '../types.js';
 
 // Rôles › Home Assistant (admin, homelab#361): home-assistant roles, carried by the hub, declared, set and removed here.
 // Each publishes over MQTT discovery to the broker its Home Assistant is connected to (one role per broker): the whole
-// homelab (full) or one site. Its screen sets the level of detail and the grouping by site (full only).
+// homelab (full) or one site. Its screen sets what is published (homelab#448) and the grouping by site (full only).
 
 const brokerRoles = () => allRoles().filter((r): r is MqttBrokerRole => r.type === 'mqtt-broker');
 
 const TOPIC = '^[A-Za-z0-9_\\-]+(/[A-Za-z0-9_\\-]+)*$';
 
-const detailBody = {
-  type: 'object',
-  required: ['level'],
-  additionalProperties: false,
-  properties: {
-    level: { enum: [...Object.keys(HA_PRESETS), 'custom'] },
-    sections: { type: 'array', items: { enum: [...HA_SECTIONS] }, maxItems: HA_SECTIONS.length },
-  },
-} as const;
+const object = <T extends object>(properties: T) => ({ type: 'object', required: Object.keys(properties), additionalProperties: false, properties }) as const;
+const flags = (keys: readonly string[]) => object(Object.fromEntries(keys.map((k) => [k, { type: 'boolean' }])));
+
+const publicationBody = object({
+  tops: { type: 'boolean' },
+  lines: object(Object.fromEntries(HA_LINES.map((l) => [l, { enum: [...HA_LINE_MODES] }]))),
+  actions: flags(['apt', 'docker']),
+  options: flags(HA_OPTIONS),
+  roles: { type: 'array', maxItems: 64, items: object({ id: { type: 'string', maxLength: 64 }, mode: { enum: [...HA_ROLE_MODES] }, sensors: { type: 'boolean' } }) },
+});
 
 const roleBody = {
   type: 'object',
@@ -40,7 +41,7 @@ const roleBody = {
     topic: { type: 'string', minLength: 1, maxLength: 64, pattern: TOPIC },
     discoveryPrefix: { type: 'string', minLength: 1, maxLength: 64, pattern: TOPIC },
     publicUrl: { type: 'string', maxLength: 256 },
-    detail: detailBody,
+    publication: publicationBody,
     groupBySite: { type: 'boolean' },
   },
 } as const;
@@ -53,7 +54,7 @@ interface RoleBody {
   topic: string;
   discoveryPrefix: string;
   publicUrl?: string;
-  detail?: HaDetail;
+  publication?: HaPublication;
   groupBySite?: boolean;
 }
 
@@ -79,7 +80,7 @@ export function toHaConfig(c: RoleBody, current?: HomeAssistantConfig): HomeAssi
     topic: c.topic,
     discoveryPrefix: c.discoveryPrefix,
     publicUrl: (c.publicUrl ?? current?.publicUrl ?? '').trim().replace(/\/+$/, ''),
-    detail: normalizeDetail(c.detail ?? current?.detail),
+    publication: normalizePublication(c.publication ?? current?.publication),
     ...(groupBySite ? { groupBySite: true } : {}),
   };
 }
@@ -88,10 +89,21 @@ export const haRoleName = (mode: 'full' | 'site', siteName?: string) => (mode ==
 
 const IDLE = { state: 'disabled' as const, error: null, devices: 0, lastPublishAt: null };
 
-// the role as its screen shows it, with the state of its bridge and the sections of each level (custom picker)
+// the roles a Home Assistant may publish: all of them, or those of its site
+function publishable(siteId?: string) {
+  const list: { id: string; name: string; type: 'omada' | 'esphome' }[] = [];
+  for (const r of allRoles()) {
+    if (r.type !== 'omada-controller' && r.type !== 'esphome') continue;
+    if (siteId && r.config.siteId !== siteId) continue;
+    list.push({ id: r._id, name: r.name, type: r.type === 'esphome' ? 'esphome' : 'omada' });
+  }
+  return list.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// the role as its screen shows it, with the state of its bridge
 function dto(r: HomeAssistantRole) {
-  const { siteId, groupBySite, ...config } = r.config;
-  return { id: r._id, name: r.name, ...config, siteId: siteId ?? null, groupBySite: !!groupBySite, presets: HA_PRESETS, status: bridgeOf(r._id)?.status() ?? IDLE };
+  const { siteId, groupBySite, publication, detail: _legacy, ...config } = r.config;
+  return { id: r._id, name: r.name, ...config, siteId: siteId ?? null, groupBySite: !!groupBySite, publication: normalizePublication(publication), hubRoles: publishable(siteId), status: bridgeOf(r._id)?.status() ?? IDLE };
 }
 
 export function registerHomeAssistantRoutes(app: FastifyInstance, bridges: HomeAssistantBridges) {
@@ -166,14 +178,15 @@ export function registerHomeAssistantRoutes(app: FastifyInstance, bridges: HomeA
     return reply.code(204).send();
   });
 
-  // entities that a level of detail would publish, for the screen of the role
-  app.post<{ Params: { id: string }; Body: { detail?: HaDetail; groupBySite?: boolean } }>(
+  // what a publication would create, for the screen of the role
+  app.post<{ Params: { id: string }; Body: { publication?: HaPublication; groupBySite?: boolean } }>(
     '/api/settings/homeassistant/:id/preview',
-    { schema: { body: { type: 'object', additionalProperties: false, properties: { detail: detailBody, groupBySite: { type: 'boolean' } } } } },
+    { schema: { body: { type: 'object', additionalProperties: false, properties: { publication: publicationBody, groupBySite: { type: 'boolean' } } } } },
     async (req, reply) => {
       const s = (await loadHaBridgeSettings()).find((x) => x.roleId === req.params.id);
       if (!s) return reply.code(404).send({ error: 'rôle Home Assistant inconnu' });
-      return previewBridge(req.log, { ...s, detail: req.body.detail ? normalizeDetail(req.body.detail) : s.detail, groupBySite: req.body.groupBySite ?? s.groupBySite });
+      const publication = req.body.publication ? normalizePublication(req.body.publication) : s.publication;
+      return previewBridge(req.log, { ...s, publication, groupBySite: req.body.groupBySite ?? s.groupBySite });
     },
   );
 

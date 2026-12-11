@@ -1,23 +1,41 @@
-// The hub itself: a device per site (grouped) and the root, its counters, tops, alerts and actions.
+// The hub itself: a device per site (grouped) and the root, with their alerts and summaries, the tops and « Tout vérifier ».
 import { hasApt } from '../types.js';
-import { ROOT_ID, ROOT_KEY, SITE_PREFIX, type Context, type EquipmentState, type HostState } from './device.js';
-import { backupCounters, type BackupGroup } from './backups.js';
+import { ROOT_ID, ROOT_KEY, SITE_PREFIX, type Context, type EquipmentState } from './device.js';
+import type { BackupGroup } from './backups.js';
 import type { HostTotals } from './hosts.js';
+import { summaries } from './summary.js';
+import type { RoleAlerts } from './roles.js';
 
-export function hubBlock(ctx: Context, hosts: HostState[], equipments: EquipmentState[], totals: HostTotals, tracked: BackupGroup[]) {
+export function hubBlock(ctx: Context, equipments: EquipmentState[], roles: { roleAlerts: RoleAlerts[]; sites: Set<string> }, totals: HostTotals, tracked: BackupGroup[]) {
   const { topic, version, hubUrl, sites = [] } = ctx.opts;
-  const { global, groupBySite, device, allAlerts, siteAlerts } = ctx;
-  const { updates, security, toUpdate, toReboot, toClean, stacks, stacksToUpdate, withDocker, loads } = totals;
-  const online = hosts.filter((h) => h.online);
+  const { pub, groupBySite, device, parentOf, allAlerts, siteAlerts } = ctx;
+  const { rows, published, loads } = totals;
 
-  // --- sites (grouped): alerts rolled up from their hosts and equipments; only those that have some
+  // the roles published as alerts only: their entities on the site of the role, else on the root
+  const ofRoles = (d: ReturnType<typeof device>, deviceKey: string, parent: string) => {
+    for (const { role, list } of roles.roleAlerts) {
+      if (parentOf(role.siteId) !== parent) continue;
+      const key = `role_${role.id}_alerts`;
+      d.sensor(key, `Alertes ${role.name}`, list.length, { icon: 'mdi:alert-outline', json_attributes_topic: `${topic}/${deviceKey}/${key}/attributes` });
+      d.attributes(key, { critical: list.filter((a) => a.level === 'critical').length, alerts: list.slice(0, 20) });
+      d.binary(`role_${role.id}_problem`, `Problème ${role.name}`, list.length > 0, { device_class: 'problem' });
+    }
+  };
+
+  // --- sites (grouped): alerts rolled up from their hosts and equipments, summaries of their hosts; only those that
+  // have some
   if (groupBySite) {
     for (const site of sites) {
+      const id = `${SITE_PREFIX}${site.id}`;
+      const mine = rows.filter((r) => parentOf(r.state.host.siteId) === id);
       const list = siteAlerts.get(site.id);
-      const hasChild = list !== undefined || hosts.some((h) => h.host.siteId === site.id) || equipments.some((e) => e.equipment.siteId === site.id);
+      const hasChild = list !== undefined || mine.length > 0 || roles.sites.has(site.id) || equipments.some((e) => e.equipment.siteId === site.id);
       if (!hasChild) continue;
-      const d = device(`${SITE_PREFIX}${site.id}`, `site_${site.id}`, { name: site.name, model: 'Site', via_device: ROOT_ID });
+      const key = `site_${site.id}`;
+      const d = device(id, key, { name: site.name, model: 'Site', via_device: ROOT_ID });
+      summaries(ctx, d, key, mine, tracked);
       d.alerts(list ?? []);
+      ofRoles(d, key, id);
       d.finish();
     }
   }
@@ -25,29 +43,9 @@ export function hubBlock(ctx: Context, hosts: HostState[], equipments: Equipment
   // --- root
   const root = device(ROOT_ID, ROOT_KEY, {
     name: ctx.opts.rootName || 'Homelab Manager', model: 'Hub', sw_version: version, ...(hubUrl ? { configuration_url: hubUrl } : {}),
-  }, [], global);
-  const ids = (list: HostState[]) => list.map((h) => h.host._id.toHexString());
-  if (global.has('counters')) {
-    root.sensor('hosts', 'Hôtes', hosts.length, { icon: 'mdi:server' });
-    // a roaming host is expected to be offline
-    root.sensor('hosts_offline', 'Hôtes hors ligne', hosts.filter((h) => !h.online && !h.host.roaming).length, { icon: 'mdi:server-network-off' });
-    root.sensor('updates', 'Mises à jour disponibles', updates, { icon: 'mdi:package-up' });
-    root.sensor('security', 'Mises à jour de sécurité', security, { icon: 'mdi:shield-alert-outline' });
-    root.sensor('hosts_to_update', 'Hôtes à mettre à jour', toUpdate, { icon: 'mdi:server-plus' });
-    root.sensor('hosts_to_reboot', 'Hôtes à redémarrer', toReboot, { icon: 'mdi:restart-alert' });
-    root.sensor('agents_outdated', 'Agents à mettre à jour', hosts.filter((h) => h.agentOutdated).length, { icon: 'mdi:update' });
-    root.sensor('hosts_to_clean', 'Hôtes à nettoyer', toClean, { icon: 'mdi:broom' });
-    if (withDocker) {
-      root.sensor('stacks', 'Stacks Docker', stacks, { icon: 'mdi:docker' });
-      root.sensor('stacks_to_update', 'Stacks à mettre à jour', stacksToUpdate, { icon: 'mdi:update' });
-    }
-    backupCounters(ctx, root, tracked);
-  }
-  if (global.has('equipments')) {
-    root.sensor('equipments', 'Équipements', equipments.length, { icon: 'mdi:router-network' });
-    root.sensor('equipments_alert', 'Équipements en alerte', equipments.filter((e) => e.status.level === 'alert').length, { icon: 'mdi:router-network-wireless' });
-  }
-  if (global.has('tops')) {
+  });
+  summaries(ctx, root, ROOT_KEY, rows, tracked);
+  if (pub.tops) {
     // five busiest hosts per metric: state = the first, the ranking in attributes
     const round = (n: number) => Math.round(n * 10) / 10;
     const top = (key: string, name: string, icon: string, metric: 'cpu' | 'mem' | 'disk') => {
@@ -70,6 +68,9 @@ export function hubBlock(ctx: Context, hosts: HostState[], equipments: Equipment
     top('top_disk', 'Top disque', 'mdi:harddisk', 'disk');
   }
   root.alerts(allAlerts);
-  root.button('check_all', 'Tout vérifier', { action: 'apt_update', hostIds: ids(online.filter((h) => hasApt(h.host))) }, { icon: 'mdi:refresh' });
+  ofRoles(root, ROOT_KEY, ROOT_ID);
+  // with the APT actions: the published hosts that are online and have APT
+  const checkable = rows.filter(({ state: h }) => h.online && published.has(h.host._id.toHexString()) && hasApt(h.host));
+  if (pub.lines.apt === 'hosts') root.button('check_all', 'Tout vérifier', { action: 'apt_update', hostIds: checkable.map((r) => r.state.host._id.toHexString()) }, { icon: 'mdi:refresh' });
   root.finish();
 }

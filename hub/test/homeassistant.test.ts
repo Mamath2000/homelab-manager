@@ -4,9 +4,12 @@ import { test } from 'node:test';
 import { Aedes } from 'aedes';
 import { ObjectId } from 'mongodb';
 import { testConnection } from '../src/homeassistant/bridge.js';
+import { DEFAULT_PUBLICATION, FULL_PUBLICATION, normalizePublication, publicationOfDetail } from '../src/homeassistant/publication.js';
+import { componentsOf, planMoves } from '../src/homeassistant/moves.js';
+import { previewOf } from '../src/homeassistant/preview.js';
 import { evaluateAll, evaluateEquipment } from '../src/monitoring.js';
-import { build, deviceOf, INSTALL, MQTT_ACTIONS, mqttActionAllowed, PRESS, ROOT_ID, ROOT_KEY, parseDiscoveryTopic, topicKeys, type Device, type HostState } from '../src/homeassistant/discovery.js';
-import type { EquipmentDoc, HostDoc, ProbeDoc } from '../src/types.js';
+import { build, deviceOf, INSTALL, MQTT_ACTIONS, mqttActionAllowed, PRESS, ROOT_ID, ROOT_KEY, parseDiscoveryTopic, topicKeys, type Device, type HostState , type BuildOptions } from '../src/homeassistant/discovery.js';
+import type { EquipmentDoc, HaPublication, HostDoc, ProbeDoc } from '../src/types.js';
 import { dockerHost } from './fixtures.js';
 
 const opts = { topic: 'hm', discoveryPrefix: 'homeassistant', version: '1.2.3' };
@@ -37,6 +40,13 @@ function host(name: string, apt?: Partial<NonNullable<HostDoc['apt']>>): HostDoc
 const at = (devices: Device[], id: string) => `hm/${devices.find((d) => d.id === id)!.key}`;
 
 const pkg = (name: string, security = false) => ({ name, current: '1', candidate: '2', repo: 'trixie', security });
+
+const find = (devices: Device[], id: string, key: string, suffix = 'state') =>
+  devices.flatMap((d) => d.states).find(([t]) => t === `${at(devices, id)}/${key}/${suffix}`)?.[1];
+// the three lines as summaries, nothing by host
+const summaryOnly: HaPublication = normalizePublication({ tops: false, lines: { apt: 'summary', docker: 'summary', backup: 'summary' } });
+const sites = [{ id: 's1', name: 'Jarsay' }, { id: 's2', name: 'Vide' }];
+const viaOf = (devices: Device[], id: string) => (devices.find((d) => d.id === id)!.discovery.device as Record<string, unknown>).via_device;
 
 test('devices are nested root > host > sub-component', () => {
   const h = host('pve1', { upgradable: [pkg('openssl', true)] });
@@ -82,6 +92,7 @@ test('topic keys: host name as a slug, the oldest host keeps a shared name', () 
 test('alerts roll up from the sub-component to the host and the root', () => {
   const ok = host('ok', { upgradable: [pkg('curl')] });
   const bad = host('bad', { upgradable: [pkg('openssl', true)], rebootRequired: true });
+  // no APT report yet: nothing brings it, its alerts still roll up
   const off = { ...host('off'), critical: true };
   const { devices } = build([
     { host: ok, online: true, busy: false },
@@ -98,16 +109,12 @@ test('alerts roll up from the sub-component to the host and the root', () => {
   // a pending package is a warning of the registry
   assert.equal(state(id(ok), 'alerts'), '1');
   assert.equal(state(id(ok), 'problem'), 'ON');
-  assert.equal(state(id(off), 'etat'), 'OFF');
-  assert.equal(state(id(off), 'problem'), 'ON');
-  assert.equal(state(ROOT_ID, 'hosts_offline'), '1');
+  assert.ok(!devices.some((d) => d.id.startsWith(id(off))));
   assert.equal(state(ROOT_ID, 'alerts'), '4');
   const attrs = JSON.parse(state(ROOT_ID, 'alerts', 'attributes')!);
   // unreachable critical host, security update of `bad`
   assert.equal(attrs.critical, 2);
   assert.ok(attrs.alerts.every((a: { host?: string }) => a.host));
-  // no package report yet: no APT sub-component
-  assert.equal(devices.some((d) => d.id === `${id(off)}_apt`), false);
 });
 
 test('a roaming host offline is neither an alert nor counted offline', () => {
@@ -122,7 +129,6 @@ test('a roaming host offline is neither an alert nor counted offline', () => {
   assert.equal(state(id, 'alerts'), '0');
   // stale package lists are expected while away
   assert.equal(state(`${id}_apt`, 'alerts'), '0');
-  assert.equal(state(ROOT_ID, 'hosts_offline'), '0');
   assert.equal(state(ROOT_ID, 'alerts'), '0');
 });
 
@@ -148,7 +154,7 @@ test('session entities are unavailable when their agent is offline', () => {
   }
 });
 
-test('a role of a site: only its hosts and equipments, its totals, its commands, the root named after it (homelab#361)', () => {
+test('a role of a site: only its hosts, its summaries, its commands, the root named after it (homelab#361)', () => {
   const kept = { ...host('pje1', { upgradable: [pkg('openssl', true)] }), siteId: 'jarsay' };
   const other = { ...host('pve1', { upgradable: [pkg('curl')] }), siteId: 'vouille' };
   const none = host('lab', { upgradable: [pkg('vim')] });
@@ -156,36 +162,29 @@ test('a role of a site: only its hosts and equipments, its totals, its commands,
     { id: 'g1', backupId: 'pve1', hostId: other._id.toHexString(), state: 'stale', lastBackup: 0 },
     { id: 'g2', backupId: 'pje1', hostId: kept._id.toHexString(), state: 'ok', lastBackup: Date.now() },
   ];
-  // the helpers of the equipments are defined further down (const): their own copies here
-  const eqState = (e: EquipmentDoc) => ({ equipment: e, status: evaluateEquipment(e, { now: Date.now(), probes: [] }), probes: [] });
-  const via = (id: string) => (site.devices.find((d) => d.id === id)!.discovery.device as Record<string, unknown>).via_device;
-  const here = { ...equipment('Switch jarsay'), siteId: 'jarsay' };
-  const there = { ...equipment('Switch vouille'), siteId: 'vouille' };
   const all: HostState[] = [kept, other, none].map((h) => ({ host: h, online: true, busy: false }));
-  const site = build(all, {
-    ...opts, detail: { level: 'full', sections: [] }, siteId: 'jarsay', rootName: 'Homelab Manager — Jarsay', groupBySite: true, sites: [{ id: 'jarsay', name: 'Jarsay' }, { id: 'vouille', name: 'Vouillé' }],
-    backups: { groups, datastores: [{ store: 'main', total: 10, used: 5 }] }, equipments: [eqState(here), eqState(there)],
-  });
-  const state = (key: string) => site.devices.flatMap((d) => d.states).find(([t]) => t === `hm/${ROOT_KEY}/${key}/state`)?.[1];
+  const scope = {
+    ...opts, siteId: 'jarsay', rootName: 'Homelab Manager — Jarsay', groupBySite: true, sites: [{ id: 'jarsay', name: 'Jarsay' }, { id: 'vouille', name: 'Vouillé' }],
+    backups: { groups, datastores: [{ store: 'main', total: 10, used: 5 }] },
+  };
+  const site = build(all, { ...scope, publication: FULL_PUBLICATION });
   const ids = site.devices.map((d) => d.id);
 
   assert.ok(ids.includes(`hm_${kept._id.toHexString()}`));
   assert.ok(!ids.some((id) => id.startsWith(`hm_${other._id.toHexString()}`) || id.startsWith(`hm_${none._id.toHexString()}`)));
-  assert.ok(ids.includes(`hm_eq_${here._id.toHexString()}`) && !ids.includes(`hm_eq_${there._id.toHexString()}`));
-  assert.equal(state('hosts'), '1');
-  assert.equal(state('updates'), '1');
-  assert.equal(state('backups_late'), '0');
-  assert.equal(state('equipments'), '1');
-  // the datastores of the PBS belong to the whole homelab; no device per site (one site)
-  assert.equal(state('datastore_main'), undefined);
+  // no device per site (one site)
   assert.ok(!ids.some((id) => id.startsWith('hm_site_')));
-  assert.equal(via(`hm_${kept._id.toHexString()}`), ROOT_ID);
+  assert.equal(viaOf(site.devices, `hm_${kept._id.toHexString()}`), ROOT_ID);
   assert.equal((site.devices.find((d) => d.id === ROOT_ID)!.discovery.device as Record<string, unknown>).name, 'Homelab Manager — Jarsay');
   // the commands reach the hosts of the site only, « Tout vérifier » included
   const targets = new Set([...site.commands.values()].flatMap((c) => c.hostIds));
   assert.deepEqual([...targets], [kept._id.toHexString()]);
+  // the summaries count the hosts of the site only
+  const summed = build(all, { ...scope, publication: summaryOnly });
+  assert.equal(JSON.parse(find(summed.devices, ROOT_ID, 'apt_summary', 'attributes')!).hosts_to_update, 1);
+  assert.equal(find(summed.devices, ROOT_ID, 'backup_summary'), 'OFF');
   // same topics as for a role of the whole homelab: the topics of a host never depend on the scope
-  const full = build(all, { ...opts, detail: { level: 'full', sections: [] } });
+  const full = build(all, { ...opts, publication: FULL_PUBLICATION });
   assert.equal(at(full.devices, `hm_${kept._id.toHexString()}`), at(site.devices, `hm_${kept._id.toHexString()}`));
   assert.equal(full.devices.filter((d) => /^hm_[0-9a-f]{24}$/.test(d.id)).length, 3);
 });
@@ -235,11 +234,10 @@ test('autoremove entities appear only when the agent reports them', () => {
   const states = new Map(devices.flatMap((d) => d.states));
   assert.equal(states.get(`${at(devices, `hm_${rid}_apt`)}/autoremovable/state`), '2');
   assert.deepEqual(JSON.parse(states.get(`${at(devices, `hm_${rid}_apt`)}/autoremovable/attributes`)!).packages.length, 2);
-  assert.equal(states.get(`hm/${ROOT_KEY}/hosts_to_clean/state`), '1');
 });
 
 test('MQTT runs the updates only: no reboot, stop, restart or cleanup (F-03)', () => {
-  const able = { ...host('able'), capabilities: ['reboot'] };
+  const able = { ...host('able', {}), capabilities: ['reboot'] };
   const { devices, commands } = build([{ host: able, online: true, busy: false }], opts);
   const comps = devices.find((d) => d.id === `hm_${able._id.toHexString()}`)!.discovery.components as Record<string, unknown>;
   assert.equal(comps.reboot, undefined);
@@ -248,9 +246,9 @@ test('MQTT runs the updates only: no reboot, stop, restart or cleanup (F-03)', (
   assert.deepEqual([...MQTT_ACTIONS].sort(), ['agent_update', 'apt_update', 'apt_upgrade', 'docker_check', 'docker_update']);
 });
 
-test('outdated agents: update entity, alert and root counter', () => {
-  const h = { ...host('pve1'), agentVersion: '0.1.1', capabilities: ['agent_update'] };
-  const old = { ...host('old'), agentVersion: '0.1.0' };
+test('outdated agents: update entity and alert', () => {
+  const h = { ...host('pve1', {}), agentVersion: '0.1.1', capabilities: ['agent_update'] };
+  const old = { ...host('old', {}), agentVersion: '0.1.0' };
   const { devices, commands } = build([
     { host: h, online: true, busy: false, agentOutdated: true, latestAgentVersion: '0.1.2' },
     { host: old, online: true, busy: false, agentOutdated: true, latestAgentVersion: '0.1.2' },
@@ -267,7 +265,6 @@ test('outdated agents: update entity, alert and root counter', () => {
   // an agent unable to update itself gets the alert but no update entity
   assert.equal(states.get(`${at(devices, `hm_${old._id.toHexString()}`)}/agent_update/state`), undefined);
   assert.equal(states.get(`${at(devices, `hm_${old._id.toHexString()}`)}/alerts/state`), '1');
-  assert.equal(states.get(`hm/${ROOT_KEY}/agents_outdated/state`), '2');
   // agents update themselves: no root button
   assert.equal(commands.get(`hm/${ROOT_KEY}/update_agents/set`), undefined);
 });
@@ -342,11 +339,10 @@ test('one sub-component per docker stack, with its update and actions', () => {
   // the partial stack is an alert of the stack, the host and the root
   assert.equal(states.get(`${at(devices, id)}/alerts/state`), '1');
   assert.equal(states.get(`${at(devices, `hm_${hid}`)}/alerts/state`), '1');
-  assert.equal(states.get(`hm/${ROOT_KEY}/stacks_to_update/state`), '1');
   assert.deepEqual(commands.get(`${at(devices, `hm_${hid}`)}/docker_check/set`), { payload: PRESS, action: 'docker_check', hostIds: [hid] });
 });
 
-test('unmanaged stacks are not published', () => {
+test('unmanaged stacks are not published: a host with only those has no device', () => {
   const h = {
     ...dockerHost({
       stacks: [
@@ -362,9 +358,8 @@ test('unmanaged stacks are not published', () => {
   const hid = h._id.toHexString();
   assert.ok(!devices.some((d) => d.id === `hm_${hid}_docker_web`));
   assert.ok(![...commands.keys()].some((k) => k.includes('_docker_web/')));
-  const states = new Map(devices.flatMap((d) => d.states));
-  assert.equal(states.get(`${at(devices, `hm_${hid}`)}/alerts/state`), '0');
-  assert.equal(states.get(`hm/${ROOT_KEY}/stacks/state`), '0');
+  assert.ok(!devices.some((d) => d.id.startsWith(`hm_${hid}`)));
+  assert.equal(new Map(devices.flatMap((d) => d.states)).get(`hm/${ROOT_KEY}/alerts/state`), '0');
 });
 
 test('UPS: sub-device with its sensors, battery to replace rolls up as a critical alert', () => {
@@ -386,7 +381,7 @@ test('UPS: sub-device with its sensors, battery to replace rolls up as a critica
   assert.ok(!build([{ host: host('pve2'), online: true, busy: false }], opts).devices.some((d) => d.id.endsWith('_ups')));
 });
 
-// --- level of detail ---------------------------------------------------------------------------------
+// --- tops -----------------------------------------------------------------------------------------------
 
 const withLoad = (h: HostDoc, cpu: number, mem: number, volumes: { mountpoint: string; percent: number }[]): HostDoc => ({
   ...h,
@@ -394,36 +389,6 @@ const withLoad = (h: HostDoc, cpu: number, mem: number, volumes: { mountpoint: s
     system: { checkedAt: Date.now(), cpuPercent: cpu, memPercent: mem, memUsed: 0, memTotal: 0 },
     disks: { checkedAt: Date.now(), volumes: volumes.map((v) => ({ device: 'x', fstype: 'ext4', used: 0, total: 0, ...v })) },
   },
-});
-const find = (devices: ReturnType<typeof build>['devices'], id: string, key: string, suffix = 'state') =>
-  devices.flatMap((d) => d.states).find(([t]) => t === `${at(devices, id)}/${key}/${suffix}`)?.[1];
-
-test('minimal level: host device with connectivity and alerts only', () => {
-  const a = host('a', { upgradable: [pkg('openssl', true)] });
-  const states: HostState[] = [{ host: a, online: true, busy: false }];
-  const { devices, commands } = build(states, { ...opts, detail: { level: 'minimal', sections: [] } });
-  const ida = `hm_${a._id.toHexString()}`;
-  const comps = (id: string) => Object.keys(devices.find((d) => d.id === id)!.discovery.components as object).sort();
-
-  // minimal: no APT sub-device, no buttons, no diagnostics
-  assert.deepEqual(comps(ida), ['alerts', 'etat', 'problem']);
-  assert.equal(devices.some((d) => d.id === `${ida}_apt`), false);
-  // the alert of the sub-component still rolls up
-  assert.equal(find(devices, ida, 'alerts'), '1');
-  assert.deepEqual([...commands.keys()].filter((k) => k.includes(ida)), []);
-  // root: alerts and tops only, no counters
-  assert.deepEqual(comps(ROOT_ID), ['alerts', 'problem', 'top_cpu', 'top_disk', 'top_mem']);
-});
-
-test('counters section counts every published host', () => {
-  const a = host('a', { upgradable: [pkg('openssl', true)] });
-  const b = host('b', { upgradable: [pkg('curl')] });
-  const { devices } = build([{ host: a, online: true, busy: false }, { host: b, online: true, busy: false }], {
-    ...opts, detail: { level: 'custom', sections: ['counters'] },
-  });
-  assert.equal(find(devices, ROOT_ID, 'updates'), '2');
-  assert.equal(find(devices, ROOT_ID, 'security'), '1');
-  assert.equal(find(devices, ROOT_ID, 'hosts'), '2');
 });
 
 test('tops rank online hosts that are not roaming; disk = worst volume', () => {
@@ -434,7 +399,7 @@ test('tops rank online hosts that are not roaming; disk = worst volume', () => {
   const none = host('nodata');
   const { devices } = build(
     [a, b, away, off, none].map((h) => ({ host: h, online: h !== off, busy: false })),
-    { ...opts, detail: { level: 'minimal', sections: [] } },
+    { ...opts, publication: publicationOfDetail({ level: 'minimal', sections: [] }) },
   );
   assert.equal(find(devices, ROOT_ID, 'top_cpu'), 'b');
   assert.equal(find(devices, ROOT_ID, 'top_mem'), 'a');
@@ -443,181 +408,305 @@ test('tops rank online hosts that are not roaming; disk = worst volume', () => {
   assert.deepEqual([cpu.top1_name, cpu.top1_cpu, cpu.top2_name, cpu.top2_cpu, cpu.top3_name], ['b', 55.6, 'a', 10, null]);
   const disk = JSON.parse(find(devices, ROOT_ID, 'top_disk', 'attributes')!);
   assert.deepEqual([disk.top1_disk, disk.top1_volume, disk.top2_disk, disk.top2_volume], [91.3, '/data', 60, '/']);
+  // off: no tops
+  const quiet = build([{ host: a, online: true, busy: false }], { ...opts, publication: { ...FULL_PUBLICATION, tops: false } });
+  assert.equal(find(quiet.devices, ROOT_ID, 'top_cpu'), undefined);
 });
 
 test('every attributes topic of a config is one the hub publishes', () => {
-  const a = withLoad({ ...host('pve1', { upgradable: [pkg('curl')], autoremovable: ['libx'] }), capabilities: ['session'] }, 50, 40, [{ mountpoint: '/', percent: 70 }]);
+  const a = withLoad({ ...host('pve1', { upgradable: [pkg('curl')], autoremovable: ['libx'] }), capabilities: ['session'], siteId: 's1' }, 50, 40, [{ mountpoint: '/', percent: 70 }]);
   a.sessions = { checkedAt: Date.now(), sessions: [{ id: 1, user: 'u', state: 'active', interactive: true }] };
   a.ups = { checkedAt: Date.now(), name: 'ups', model: 'X', driver: 'usbhid-ups', status: 'OL', charge: 100, runtime: 500, load: 10, inputVoltage: 230 };
-  const { devices } = build([{ host: a, online: true, busy: false }], { ...opts, detail: { level: 'full', sections: [] } });
-  const published = new Set(devices.flatMap((d) => d.states.map(([t]) => t)));
   let checked = 0;
-  for (const d of devices) {
-    for (const c of Object.values(d.discovery.components as Record<string, { json_attributes_topic?: string }>)) {
-      if (!c.json_attributes_topic) continue;
-      checked++;
-      assert.ok(published.has(c.json_attributes_topic), c.json_attributes_topic);
+  for (const publication of [FULL_PUBLICATION, summaryOnly]) {
+    const { devices } = build([{ host: a, online: true, busy: false }], { ...opts, publication, groupBySite: true, sites: [{ id: 's1', name: 'Jarsay' }] });
+    const published = new Set(devices.flatMap((d) => d.states.map(([t]) => t)));
+    for (const d of devices) {
+      for (const c of Object.values(d.discovery.components as Record<string, { json_attributes_topic?: string }>)) {
+        if (!c.json_attributes_topic) continue;
+        checked++;
+        assert.ok(published.has(c.json_attributes_topic), c.json_attributes_topic);
+      }
     }
   }
-  assert.ok(checked >= 5);
+  assert.ok(checked >= 10);
 });
 
-// --- probes ------------------------------------------------------------------------------------------
+// --- publication (homelab#448) -------------------------------------------------------------------
 
-const probe = (h: HostDoc, name: string, state: ProbeDoc['state'], extra: Partial<ProbeDoc> = {}): ProbeDoc => ({
-  _id: new ObjectId(),
-  subject: { kind: 'host', id: h._id },
-  name,
-  target: { type: 'tcp', host: '10.0.0.1', port: 8123 },
-  runFrom: 'hub',
-  intervalSec: 60,
-  timeoutSec: 10,
-  retries: 0,
-  state,
-  since: new Date('2026-01-01T00:00:00Z'),
-  message: state === 'down' ? 'connexion refusée' : null,
-  createdAt: new Date(),
-  ...extra,
-});
+type Components = Record<string, Record<string, unknown>>;
+const components = (devices: Device[], id: string) => devices.find((d) => d.id === id)!.discovery.components as Components;
+const ofHosts = (devices: Device[]) => devices.filter((d) => d.id !== ROOT_ID && !d.id.startsWith('hm_site_')).map((d) => d.id);
 
-const stackOf = (name: string) => ({
+const stackOf = (name: string, updates = false) => ({
   name, workingDir: `/srv/${name}`, configFiles: [`/srv/${name}/compose.yml`], envFiles: [], status: 'running' as const,
-  services: [{ name: 'app', image: 'nginx', containers: [{ id: 'a', name: `${name}-app-1`, state: 'running', status: '', imageId: 'i' }] }],
+  services: [{ name: 'app', image: 'nginx', containers: [{ id: 'a', name: `${name}-app-1`, state: 'running', status: '', imageId: updates ? 'i' : 'j' }] }],
 });
-
-test('probes: a binary sensor per probe on the host device, unavailable when unknown', () => {
-  const h = host('pve1');
-  const up = probe(h, 'Zigbee2MQTT', 'up', { target: { type: 'mqtt', brokerId: 'vouille', topic: 'zigbee2mqtt/bridge/state', contains: 'online' } });
-  const down = probe(h, 'HA', 'down');
-  const unknown = probe(h, 'ESP', 'unknown', { message: 'broker injoignable' });
-  const { devices } = build([{ host: h, online: true, busy: false, probes: [up, down, unknown] }], { ...opts, detail: { level: 'standard', sections: [] } });
-  const hid = `hm_${h._id.toHexString()}`;
-  const comps = devices.find((d) => d.id === hid)!.discovery.components as Record<string, Record<string, unknown>>;
-  const key = (p: ProbeDoc) => `probe_${p._id.toHexString()}`;
-  assert.equal(comps[key(up)].platform, 'binary_sensor');
-  assert.equal(comps[key(up)].name, 'Zigbee2MQTT');
-  assert.equal(comps[key(up)].device_class, 'connectivity');
-  assert.equal(comps[key(up)].unique_id, `${hid}_${key(up)}`);
-  assert.equal(find(devices, hid, key(up)), 'ON');
-  assert.equal(find(devices, hid, key(down)), 'OFF');
-  // readable: available whatever the state, unknown: unavailable
-  assert.equal(find(devices, hid, `${key(up)}_available`), 'ON');
-  assert.equal(find(devices, hid, `${key(down)}_available`), 'ON');
-  assert.equal(find(devices, hid, `${key(unknown)}_available`), 'OFF');
-  // the availability of the entity is its own: the connectivity of the host does not apply (the hub measures it)
-  const avail = comps[key(up)].availability as { topic: string }[];
-  assert.ok(avail.some((a) => a.topic === `${at(devices, hid)}/${key(up)}_available/state`));
-  assert.ok(!avail.some((a) => a.topic.endsWith('/etat/state')));
-  const attrs = JSON.parse(find(devices, hid, key(down), 'attributes')!);
-  assert.deepEqual(attrs, { type: 'tcp', target: '10.0.0.1:8123', since: '2026-01-01T00:00:00.000Z', message: 'connexion refusée' });
-  assert.equal(JSON.parse(find(devices, hid, key(up), 'attributes')!).target, 'vouille · zigbee2mqtt/bridge/state');
-});
-
-test('probes: those of a stack go on its device, the others on the host', () => {
-  const h = dockerHost({ stacks: [stackOf('web')] });
-  const onStack = probe(h, 'Web', 'up', { subject: { kind: 'host', id: h._id, stack: 'web' } });
-  const onHost = probe(h, 'SSH', 'up');
-  const { devices } = build([{ host: h, online: true, busy: false, probes: [onStack, onHost] }], { ...opts, detail: { level: 'standard', sections: [] } });
-  const comps = (id: string) => Object.keys(devices.find((d) => d.id === id)!.discovery.components as object);
-  const hid = `hm_${h._id.toHexString()}`;
-  assert.ok(comps(`${hid}_docker_web`).includes(`probe_${onStack._id.toHexString()}`));
-  assert.ok(!comps(hid).includes(`probe_${onStack._id.toHexString()}`));
-  assert.ok(comps(hid).includes(`probe_${onHost._id.toHexString()}`));
-  // the stack's entity does not follow the connectivity of the host either
-  const c = (devices.find((d) => d.id === `${hid}_docker_web`)!.discovery.components as Record<string, { availability?: { topic: string }[] }>)[`probe_${onStack._id.toHexString()}`];
-  assert.ok(!c.availability!.some((a) => a.topic.endsWith('/etat/state')));
-});
-
-test('probes: a stack without a published device puts its probes on the host; section off: nothing', () => {
-  const h = dockerHost({ stacks: [stackOf('web')] });
-  const p = probe(h, 'Web', 'down', { subject: { kind: 'host', id: h._id, stack: 'web' } });
-  const hid = `hm_${h._id.toHexString()}`;
-  const key = `probe_${p._id.toHexString()}`;
-  // Docker not published: the probe stays reachable on the host
-  const noDocker = build([{ host: h, online: true, busy: false, probes: [p] }], { ...opts, detail: { level: 'custom', sections: ['probes'] } });
-  assert.ok(key in (noDocker.devices.find((d) => d.id === hid)!.discovery.components as object));
-  // minimal level (no probes section): no entity, but the alert of the registry still rolls up
-  const status = evaluateAll([h], [], Date.now(), [p])[h._id.toHexString()];
-  const minimal = build([{ host: h, online: true, busy: false, probes: [p], status }], { ...opts, detail: { level: 'minimal', sections: [] } });
-  assert.ok(!(key in (minimal.devices.find((d) => d.id === hid)!.discovery.components as object)));
-  assert.equal(find(minimal.devices, hid, 'alerts'), '1');
-});
-
-test('probes: a roaming host away makes them unavailable', () => {
-  const h = { ...host('laptop'), roaming: true };
-  const p = probe(h, 'SSH', 'up');
-  const hid = `hm_${h._id.toHexString()}`;
-  const away = build([{ host: h, online: false, busy: false, probes: [p] }], { ...opts, detail: { level: 'standard', sections: [] } });
-  assert.equal(find(away.devices, hid, `probe_${p._id.toHexString()}_available`), 'OFF');
-  const here = build([{ host: h, online: true, busy: false, probes: [p] }], { ...opts, detail: { level: 'standard', sections: [] } });
-  assert.equal(find(here.devices, hid, `probe_${p._id.toHexString()}_available`), 'ON');
-  // a fixed host that is offline: its services are still judged by the hub
-  const fixed = { ...host('nas') };
-  const q = probe(fixed, 'SMB', 'up');
-  const off = build([{ host: fixed, online: false, busy: false, probes: [q] }], { ...opts, detail: { level: 'standard', sections: [] } });
-  assert.equal(find(off.devices, `hm_${fixed._id.toHexString()}`, `probe_${q._id.toHexString()}_available`), 'ON');
-});
-
-test('probes section: in the standard and full presets, not in minimal', async () => {
-  const { HA_PRESETS, normalizeDetail } = await import('../src/homeassistant/detail.js');
-  assert.ok(HA_PRESETS.standard.includes('probes') && HA_PRESETS.full.includes('probes'));
-  assert.ok(!HA_PRESETS.minimal.includes('probes'));
-  assert.deepEqual(normalizeDetail({ level: 'custom', sections: ['probes', 'apt'] }), { level: 'custom', sections: ['apt', 'probes'] });
-});
-
-// --- equipments and site grouping ---------------------------------------------------------------
-
-function equipment(name: string, siteId?: string): EquipmentDoc {
-  return { _id: new ObjectId(), name, type: 'switch', ip: '10.0.0.2', source: 'manual', createdAt: new Date(), ...(siteId ? { siteId } : {}) };
-}
-const equipmentState = (e: EquipmentDoc, probes: ProbeDoc[] = []) => ({ equipment: e, status: evaluateEquipment(e, { now: Date.now(), probes }), probes });
-const sites = [{ id: 's1', name: 'Jarsay' }, { id: 's2', name: 'Vide' }];
-const viaOf = (devices: Device[], id: string) => (devices.find((d) => d.id === id)!.discovery.device as Record<string, unknown>).via_device;
-
-test('equipments: a device under the root, a binary_sensor per probe, counted by the root', () => {
-  const e = equipment('Switch salon');
-  const down = { ...probe(host('x'), 'Ping', 'down'), subject: { kind: 'equipment' as const, id: e._id } };
-  const { devices } = build([], { ...opts, equipments: [equipmentState(e, [down])] });
-  const d = devices.find((x) => x.id === `hm_eq_${e._id.toHexString()}`)!;
-  assert.equal(viaOf(devices, d.id), ROOT_ID);
-  const comps = d.discovery.components as Record<string, { platform: string }>;
-  assert.equal(comps[`probe_${down._id.toHexString()}`].platform, 'binary_sensor');
-  assert.ok(comps.problem && comps.alerts);
-  const root = devices.find((x) => x.id === ROOT_ID)!;
-  assert.ok(root.states.some(([t, v]) => t === 'hm/manager/equipments/state' && v === '1'));
-  assert.ok(root.states.some(([t, v]) => t === 'hm/manager/equipments_alert/state' && v === '1'));
-  assert.ok(root.states.some(([t, v]) => t === 'hm/manager/problem/state' && v === 'ON'));
-});
-
-test('equipments: left out when the section is not published', () => {
-  const e = equipment('Switch');
-  const { devices } = build([], { ...opts, detail: { level: 'minimal', sections: [] }, equipments: [equipmentState(e)] });
-  assert.deepEqual(devices.map((d) => d.id), [ROOT_ID]);
-});
-
-test('group by site: root > site > host / equipment, sites without a member or unknown stay out', () => {
-  const h = { ...host('pve1'), siteId: 's1' };
-  const lone = host('nas');
-  const e = equipment('AP', 's1');
-  const orphan = equipment('Gateway', 'gone');
-  const { devices } = build(
-    [{ host: h, online: true, busy: false }, { host: lone, online: true, busy: false }],
-    { ...opts, groupBySite: true, sites, equipments: [equipmentState(e), equipmentState(orphan)] },
+const NEW = 'sha256:' + 'b'.repeat(64);
+// a host with APT (a pending package) and a stack with an image to update
+function busyHost(name: string) {
+  const h = dockerHost(
+    { stacks: [stackOf('web', true)], images: [{ ref: 'nginx', id: 'i', digest: 'sha256:' + 'a'.repeat(64) }] },
+    { checkedAt: Date.now(), images: [{ ref: 'nginx', digest: NEW }] },
   );
+  return { ...h, name, capabilities: ['docker', 'apt_report', 'apt_update', 'apt_upgrade'], apt: host('x', { upgradable: [pkg('openssl', true)], rebootRequired: true }).apt };
+}
+
+test('publication: the canonical form, actions only with the devices of their line', () => {
+  assert.deepEqual(normalizePublication(), DEFAULT_PUBLICATION);
+  assert.deepEqual(normalizePublication({ preset: 'full', hosts: { mode: 'all' } }), DEFAULT_PUBLICATION);
+  const p = normalizePublication({ lines: { apt: 'summary', docker: 'hosts', backup: 'bogus' }, actions: { apt: true, docker: true }, options: { ups: true } });
+  assert.deepEqual(p.lines, { apt: 'summary', docker: 'hosts', backup: 'summary' });
+  assert.deepEqual(p.actions, { apt: false, docker: true });
+  assert.deepEqual(p.options, { ups: true, sessions: false, diagnostics: false, agentUpdate: false });
+});
+
+test('publication: the levels of detail of before keep their devices', () => {
+  assert.deepEqual(publicationOfDetail({ level: 'full', sections: [] }), FULL_PUBLICATION);
+  assert.deepEqual(publicationOfDetail(undefined).lines, { apt: 'none', docker: 'none', backup: 'none' });
+  const standard = publicationOfDetail({ level: 'standard', sections: [] });
+  assert.deepEqual([standard.lines, standard.actions, standard.options.ups], [{ apt: 'hosts', docker: 'hosts', backup: 'hosts' }, { apt: false, docker: false }, true]);
+  // the role of Vouillé: the counters give the summaries, the actions go to the agent only (homelab#441)
+  const vouille = publicationOfDetail({ level: 'custom', sections: ['counters', 'tops', 'backup', 'sessions', 'actions'] });
+  assert.deepEqual(vouille, {
+    tops: true,
+    lines: { apt: 'summary', docker: 'summary', backup: 'hosts' },
+    actions: { apt: false, docker: false },
+    options: { ups: false, sessions: true, diagnostics: false, agentUpdate: true },
+    roles: [],
+  });
+  // the role of Jarsay (equipments only): nothing but the alerts until lot 2
+  assert.deepEqual(publicationOfDetail({ level: 'custom', sections: ['equipments'] }).lines, { apt: 'none', docker: 'none', backup: 'none' });
+});
+
+test('publication: nothing by host, the root carries the alerts of the whole scope (HA of a site limited to its roles)', () => {
+  const a = { ...host('a', { upgradable: [pkg('openssl', true)] }), siteId: 's1' };
+  const { devices, commands } = build([{ host: a, online: true, busy: false }], { ...opts, siteId: 's1', publication: publicationOfDetail({ level: 'minimal', sections: [] }) });
+  assert.deepEqual(devices.map((d) => d.id), [ROOT_ID]);
+  assert.deepEqual(Object.keys(components(devices, ROOT_ID)).sort(), ['alerts', 'problem', 'top_cpu', 'top_disk', 'top_mem']);
+  assert.equal(find(devices, ROOT_ID, 'alerts'), '1');
+  assert.equal(commands.size, 0);
+});
+
+test('publication: summaries on the root, update for APT / Docker, problem for the backups', () => {
+  const a = busyHost('a');
+  const b = host('b', { upgradable: [], autoremovable: ['libx'] });
+  const groups = [
+    { id: 'g1', backupId: 'a', hostId: a._id.toHexString(), state: 'stale', lastBackup: 1 },
+    { id: 'g2', backupId: 'b', hostId: b._id.toHexString(), state: 'ok', lastBackup: Date.now() },
+  ];
+  const { devices, commands } = build([a, b].map((h) => ({ host: h, online: true, busy: false })), { ...opts, publication: summaryOnly, backups: { groups, datastores: [] } });
+  // no device per host, no action
+  assert.deepEqual(devices.map((d) => d.id), [ROOT_ID]);
+  assert.equal(commands.size, 0);
+  const root = components(devices, ROOT_ID);
+  assert.deepEqual([root.apt_summary.device_class, root.docker_summary.device_class, root.backup_summary.device_class], ['update', 'update', 'problem']);
+  assert.equal(root.apt_summary.unique_id, `${ROOT_ID}_apt_summary`);
+  assert.equal(find(devices, ROOT_ID, 'apt_summary'), 'ON');
+  assert.deepEqual(JSON.parse(find(devices, ROOT_ID, 'apt_summary', 'attributes')!), {
+    hosts_to_update: 1, updates: 1, security: 1, hosts_to_reboot: 1, hosts_to_clean: 1,
+    hosts: [{ host: 'a', updates: 1, security: 1, reboot: true, haos: [] }],
+  });
+  assert.equal(find(devices, ROOT_ID, 'docker_summary'), 'ON');
+  assert.deepEqual(JSON.parse(find(devices, ROOT_ID, 'docker_summary', 'attributes')!), { stacks: 1, stacks_to_update: 1, to_update: [{ host: 'a', stack: 'web', images: 1 }] });
+  assert.equal(find(devices, ROOT_ID, 'backup_summary'), 'ON');
+  const backups = JSON.parse(find(devices, ROOT_ID, 'backup_summary', 'attributes')!);
+  assert.deepEqual([backups.groups, backups.late, backups.failed, backups.problems[0].host], [2, 1, 0, 'a']);
+  // nothing to do: off
+  const calm = build([{ host: host('c', {}), online: true, busy: false }], { ...opts, publication: summaryOnly });
+  assert.equal(find(calm.devices, ROOT_ID, 'apt_summary'), 'OFF');
+  assert.equal(find(calm.devices, ROOT_ID, 'docker_summary'), 'OFF');
+});
+
+test('publication: following the backups without a device per host', () => {
+  const a = host('a', {});
+  const groups = [{ id: 'g1', backupId: 'a', hostId: a._id.toHexString(), state: 'failed', lastBackup: 1 }];
+  const publication = normalizePublication({ tops: false, lines: { apt: 'none', docker: 'none', backup: 'summary' } });
+  const { devices } = build([{ host: a, online: true, busy: false }], { ...opts, publication, backups: { groups, datastores: [] } });
+  assert.deepEqual(devices.map((d) => d.id), [ROOT_ID]);
+  assert.equal(find(devices, ROOT_ID, 'backup_summary'), 'ON');
+  assert.equal(JSON.parse(find(devices, ROOT_ID, 'backup_summary', 'attributes')!).failed, 1);
+  assert.equal(find(devices, ROOT_ID, 'apt_summary'), undefined);
+});
+
+test('publication: the sites carry the summaries of their hosts', () => {
+  const a = { ...busyHost('a'), siteId: 's1' };
+  const b = { ...host('b', {}), siteId: 's2' };
+  const { devices } = build([a, b].map((h) => ({ host: h, online: true, busy: false })), { ...opts, publication: summaryOnly, groupBySite: true, sites });
+  assert.equal(find(devices, 'hm_site_s1', 'apt_summary'), 'ON');
+  assert.equal(find(devices, 'hm_site_s2', 'apt_summary'), 'OFF');
+  assert.equal(find(devices, ROOT_ID, 'apt_summary'), 'ON');
+  assert.equal(JSON.parse(find(devices, 'hm_site_s2', 'docker_summary', 'attributes')!).stacks, 0);
+});
+
+test('publication: a line by host brings the hosts it has something for, with their sub-devices', () => {
+  const apt = host('apt', { upgradable: [pkg('curl')] });
+  const docker = dockerHost({ stacks: [stackOf('web')] });
+  const bare = host('bare');
+  const states = [apt, docker, bare].map((h) => ({ host: h, online: true, busy: false }));
+  const only = (lines: Partial<HaPublication['lines']>) => ofHosts(build(states, { ...opts, publication: normalizePublication({ lines: { apt: 'none', docker: 'none', backup: 'none', ...lines } }) }).devices).sort();
+  const hid = (h: HostDoc) => `hm_${h._id.toHexString()}`;
+  assert.deepEqual(only({ apt: 'hosts' }), [hid(apt), `${hid(apt)}_apt`].sort());
+  assert.deepEqual(only({ docker: 'hosts' }), [hid(docker), `${hid(docker)}_docker_web`].sort());
+  assert.deepEqual(only({}), []);
+  // a host brought by Docker only: nothing about APT on it
+  const both = { ...dockerHost({ stacks: [stackOf('web')] }), apt: apt.apt };
+  const { devices } = build([{ host: both, online: true, busy: false }], { ...opts, publication: normalizePublication({ lines: { apt: 'none', docker: 'hosts', backup: 'none' } }) });
+  assert.equal(components(devices, hid(both)).reboot_required, undefined);
+  assert.ok(!devices.some((d) => d.id === `${hid(both)}_apt`));
+});
+
+test('publication: UPS and Windows sessions bring their hosts, nothing about APT or Docker on them', () => {
+  const pbs = { ...busyHost('pbs') };
+  pbs.ups = { checkedAt: Date.now(), name: 'ups', model: 'X', driver: 'usbhid-ups', status: 'OL', charge: 100, runtime: 500, load: 10, inputVoltage: 230 };
+  const win = { ...host('win'), capabilities: ['session'], sessions: { checkedAt: Date.now(), sessions: [] } };
+  const publication = normalizePublication({ lines: { apt: 'none', docker: 'none', backup: 'none' }, options: { ups: true, sessions: true } });
+  const { devices, commands } = build([pbs, win].map((h) => ({ host: h, online: true, busy: false })), { ...opts, publication });
+  const id = (h: HostDoc) => `hm_${h._id.toHexString()}`;
+  assert.deepEqual(ofHosts(devices).sort(), [id(pbs), `${id(pbs)}_ups`, id(win)].sort());
+  assert.deepEqual(Object.keys(components(devices, id(pbs))).sort(), ['alerts', 'etat', 'problem']);
+  assert.ok(components(devices, id(win)).users_logged_in);
+  assert.equal(commands.size, 0);
+});
+
+test('publication: diagnostics and agent update complete the published hosts, bring none', () => {
+  const a = { ...host('a', {}), agentVersion: '0.1.1', capabilities: ['agent_update', 'apt_update'] };
+  const b = { ...host('b'), agentVersion: '0.1.1', capabilities: ['agent_update'] };
+  const states = [a, b].map((h) => ({ host: h, online: true, busy: false, agentOutdated: true, latestAgentVersion: '0.1.2' }));
+  const lines = { apt: 'hosts', docker: 'none', backup: 'none' } as const;
+  const plain = build(states, { ...opts, publication: normalizePublication({ lines }) });
+  const rich = build(states, { ...opts, publication: normalizePublication({ lines, options: { diagnostics: true, agentUpdate: true } }) });
+  const ida = `hm_${a._id.toHexString()}`;
+  assert.deepEqual(ofHosts(rich.devices).sort(), ofHosts(plain.devices).sort());
+  assert.ok(!ofHosts(rich.devices).some((id) => id.startsWith(`hm_${b._id.toHexString()}`)));
+  assert.equal(components(plain.devices, ida).agent_update, undefined);
+  assert.equal(components(plain.devices, ida).kernel, undefined);
+  assert.ok(components(rich.devices, ida).agent_update && components(rich.devices, ida).kernel);
+  assert.deepEqual([...rich.commands.values()].map((c) => c.action), ['agent_update']);
+});
+
+test('publication: the actions of a line are independent, same unique ids as before (homelab#441)', () => {
+  const h = busyHost('pve1');
+  const hid = `hm_${h._id.toHexString()}`;
+  const states = [{ host: h, online: true, busy: false }];
+  const byHost = { apt: 'hosts', docker: 'hosts', backup: 'none' } as const;
+  const actionsOf = (actions: HaPublication['actions']) => [...build(states, { ...opts, publication: normalizePublication({ lines: byHost, actions }) }).commands.values()].map((c) => c.action).sort();
+  assert.deepEqual(actionsOf({ apt: false, docker: false }), []);
+  assert.deepEqual(actionsOf({ apt: true, docker: false }), ['apt_update', 'apt_update', 'apt_upgrade']);
+  assert.deepEqual(actionsOf({ apt: false, docker: true }), ['docker_check', 'docker_update']);
+  const full = build(states, { ...opts, publication: FULL_PUBLICATION });
+  const comps = (id: string) => components(full.devices, id);
+  assert.equal(comps(`${hid}_apt`).system.unique_id, `${hid}_apt_system`);
+  assert.equal(comps(`${hid}_apt`).check.unique_id, `${hid}_apt_check`);
+  assert.equal(comps(`${hid}_docker_web`).images.unique_id, `${hid}_docker_web_images`);
+  assert.equal(comps(hid).docker_check.unique_id, `${hid}_docker_check`);
+});
+
+test('publication: unticking removes the entities from the devices that stay (moves)', () => {
+  const h = busyHost('pve1');
+  const hid = `hm_${h._id.toHexString()}`;
+  const states = [{ host: h, online: true, busy: false }];
+  const lines = { apt: 'hosts', docker: 'hosts', backup: 'none' } as const;
+  const withActions = build(states, { ...opts, publication: normalizePublication({ lines, actions: { apt: true, docker: true } }) });
+  const without = build(states, { ...opts, publication: normalizePublication({ lines }) });
+  const { stubs, held } = planMoves(componentsOf(withActions.devices), without.devices);
+  assert.deepEqual(stubs.get(`${hid}_apt`), { system: { platform: 'update' }, check: { platform: 'button' } });
+  assert.deepEqual(stubs.get(hid), { docker_check: { platform: 'button' } });
+  assert.equal(held.size, 0);
+  assert.deepEqual(planMoves(componentsOf(without.devices), without.devices), { stubs: new Map(), held: new Set() });
+});
+
+test('publication: probes and equipments have no entity, their alerts roll up to the root and the site', () => {
+  const h = { ...host('pve1', {}), siteId: 's1' };
+  const p: ProbeDoc = {
+    _id: new ObjectId(), subject: { kind: 'host', id: h._id }, name: 'SSH', target: { type: 'tcp', host: '10.0.0.1', port: 22 }, runFrom: 'hub',
+    intervalSec: 60, timeoutSec: 10, retries: 0, state: 'down', since: new Date(), message: 'refusé', createdAt: new Date(),
+  };
+  const e: EquipmentDoc = { _id: new ObjectId(), name: 'Switch', type: 'switch', ip: '10.0.0.2', source: 'omada', createdAt: new Date(), siteId: 's1' };
+  const down = { ...p, _id: new ObjectId(), subject: { kind: 'equipment' as const, id: e._id } };
+  const status = evaluateAll([h], [], Date.now(), [p])[h._id.toHexString()];
+  const { devices } = build([{ host: h, online: true, busy: false, probes: [p], status }], {
+    ...opts, publication: FULL_PUBLICATION, groupBySite: true, sites,
+    equipments: [{ equipment: e, status: evaluateEquipment(e, { now: Date.now(), probes: [down] }), probes: [down] }],
+  });
+  assert.ok(!devices.some((d) => d.id.startsWith('hm_eq_')));
+  assert.ok(!Object.keys(components(devices, `hm_${h._id.toHexString()}`)).some((k) => k.startsWith('probe_')));
+  // the probe down on the host, the equipment's on the site and the root
+  const onHost = Number(find(devices, `hm_${h._id.toHexString()}`, 'alerts'));
+  assert.ok(onHost >= 1);
+  assert.equal(find(devices, 'hm_site_s1', 'alerts'), String(onHost + 1));
+  assert.equal(find(devices, ROOT_ID, 'alerts'), String(onHost + 1));
+  assert.deepEqual(previewOf(devices).blocks.general.devices, 2);
+});
+
+test('publication: a role as alerts only adds its entities to its site, as devices one per device it sees', () => {
+  const e: EquipmentDoc = { _id: new ObjectId(), name: 'Switch', type: 'switch', ip: '10.0.0.2', source: 'omada', createdAt: new Date(), siteId: 's1' };
+  const eid = e._id.toHexString();
+  const probe: ProbeDoc = {
+    _id: new ObjectId(), subject: { kind: 'equipment', id: e._id }, name: 'Ping', target: { type: 'ping', host: '10.0.0.2' }, runFrom: 'hub',
+    intervalSec: 60, timeoutSec: 10, retries: 0, state: 'down', since: new Date(), message: 'refusé', createdAt: new Date(),
+  };
+  const equipments = [{ equipment: e, status: evaluateEquipment(e, { now: Date.now(), probes: [probe] }), probes: [probe] }];
+  const roles = [{
+    id: 'omada', name: 'Omada S1', type: 'omada' as const, siteId: 's1',
+    devices: [
+      { ref: 'AA:BB:CC:00:00:01', name: 'Switch', model: 'SG2008', online: true, cpu: 4, mem: 30, equipmentId: eid, alertIds: [eid] },
+      { ref: 'AA:BB:CC:00:00:02', name: 'AP', model: 'EAP', online: false, alertIds: [] },
+    ],
+  }];
+  const publish = (mode: 'alerts' | 'devices', sensors = false, extra: Partial<BuildOptions> = {}) =>
+    build([], { ...opts, groupBySite: true, sites, equipments, roles, publication: normalizePublication({ roles: [{ id: 'omada', mode, sensors }] }), ...extra });
+
+  const alerts = publish('alerts').devices;
+  assert.ok(!alerts.some((d) => d.id.startsWith('hm_eq_') || d.id.startsWith('hm_omada_')));
+  assert.equal(find(alerts, 'hm_site_s1', 'role_omada_alerts'), find(alerts, 'hm_site_s1', 'alerts'));
+  assert.ok(!('role_omada_alerts' in components(alerts, ROOT_ID)));
+
+  const { devices } = publish('devices', true);
+  const registered = `hm_eq_${eid}`;
+  const unknown = 'hm_omada_aa_bb_cc_00_00_02';
+  assert.equal(viaOf(devices, registered), 'hm_site_s1');
+  assert.equal(components(devices, registered).alerts.unique_id, `${registered}_alerts`);
+  assert.equal(find(devices, registered, 'cpu'), '4');
+  assert.equal(find(devices, unknown, 'etat'), 'OFF');
+  assert.ok(!('alerts' in components(devices, unknown)));
+  assert.equal(previewOf(devices).blocks.roles.devices, 2);
+
+  // a role of another site publishes nothing
+  assert.ok(!publish('devices', false, { siteId: 's2' }).devices.some((d) => d.id.startsWith('hm_eq_') || d.id.startsWith('hm_omada_')));
+});
+
+test('group by site: root > site > host, sites without a member or unknown stay out', () => {
+  const h = { ...host('pve1', {}), siteId: 's1' };
+  const lone = host('nas', {});
+  const stray = { ...host('pje1', {}), siteId: 'gone' };
+  const { devices } = build([h, lone, stray].map((x) => ({ host: x, online: true, busy: false })), { ...opts, groupBySite: true, sites });
   assert.ok(devices.some((d) => d.id === 'hm_site_s1'));
   assert.ok(!devices.some((d) => d.id === 'hm_site_s2'));
   assert.equal(viaOf(devices, 'hm_site_s1'), ROOT_ID);
   assert.equal(viaOf(devices, `hm_${h._id.toHexString()}`), 'hm_site_s1');
-  assert.equal(viaOf(devices, `hm_eq_${e._id.toHexString()}`), 'hm_site_s1');
   assert.equal(viaOf(devices, `hm_${lone._id.toHexString()}`), ROOT_ID);
-  assert.equal(viaOf(devices, `hm_eq_${orphan._id.toHexString()}`), ROOT_ID);
+  assert.equal(viaOf(devices, `hm_${stray._id.toHexString()}`), ROOT_ID);
   // the site carries a problem flag (a device without entity would not exist in Home Assistant)
-  assert.ok('problem' in (devices.find((d) => d.id === 'hm_site_s1')!.discovery.components as object));
+  assert.ok('problem' in components(devices, 'hm_site_s1'));
 });
 
 test('without grouping, no site device and everything under the root', () => {
-  const h = { ...host('pve1'), siteId: 's1' };
+  const h = { ...host('pve1', {}), siteId: 's1' };
   const { devices } = build([{ host: h, online: true, busy: false }], { ...opts, groupBySite: false, sites });
   assert.ok(!devices.some((d) => d.id.startsWith('hm_site_')));
   assert.equal(viaOf(devices, `hm_${h._id.toHexString()}`), ROOT_ID);
+});
+
+test('publication: two roles of the same homelab publish each their own selection', () => {
+  const v = { ...busyHost('pve1'), siteId: 's2' };
+  const j = { ...busyHost('pje1'), siteId: 's1' };
+  const states = [v, j].map((h) => ({ host: h, online: true, busy: false }));
+  const home = build(states, { ...opts, publication: FULL_PUBLICATION });
+  const jarsay = build(states, { ...opts, topic: 'hm-j', publication: summaryOnly, siteId: 's1' });
+  assert.equal(ofHosts(home.devices).filter((id) => /^hm_[0-9a-f]{24}$/.test(id)).length, 2);
+  assert.deepEqual(jarsay.devices.map((d) => d.id), [ROOT_ID]);
+  const attrs = new Map(jarsay.devices.flatMap((d) => d.states)).get('hm-j/manager/apt_summary/attributes')!;
+  assert.equal(JSON.parse(attrs).hosts_to_update, 1);
+  assert.ok(jarsay.devices.every((d) => d.states.every(([t]) => t.startsWith('hm-j/'))));
 });

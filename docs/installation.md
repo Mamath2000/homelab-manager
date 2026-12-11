@@ -345,7 +345,7 @@ curl -fsSLk --pinnedpubkey sha256//CLÉ_DU_HUB https://IP_DU_HUB:3443/install.sh
 
 L'engrenage **Options** (administrateurs), dans l'en-tête de la fiche et à droite de chaque ligne de la liste, ouvre une fenêtre à menu de sections :
 
-- **Identité et comportement** : nom, site, tags, itinérance et niveau de détail dans Home Assistant. Un seul bouton **Enregistrer** ; ces réglages restent modifiables hôte hors ligne.
+- **Identité et comportement** : nom, site, tags et itinérance. Un seul bouton **Enregistrer** ; ces réglages restent modifiables hôte hors ligne.
 - **Éléments de l'hôte** : capacités et services signalés par l'agent (APT, Docker, redémarrage, mise à jour de l'agent, standardisation…).
 - **Agent** : version, authentification et **Nouvelle commande d'installation** (appliquée immédiatement).
 - **Danger** (fiche uniquement) : redémarrer, révoquer l'agent, supprimer l'hôte, chacun avec sa confirmation.

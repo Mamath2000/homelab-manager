@@ -20,7 +20,7 @@ import { ClusterModal } from './PveSettings';
 import { Badge, Button, ConfirmModal, CopyField, Modal, Spinner } from './ui';
 import { EsphomeInventory } from './EsphomeInventory';
 import { HomeAssistantPanel } from './HomeAssistantPanel';
-import { haQueryKey } from '../lib/haDetail';
+import { haQueryKey } from '../lib/haPublication';
 import { LogHostsSettings } from './LogHosts';
 import { BrokerCardControls, MqttAccountsModal, type BrokerCardSlots } from './MqttSecurity';
 import { OmadaInventory } from './OmadaInventory';
