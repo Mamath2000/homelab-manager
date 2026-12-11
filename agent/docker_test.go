@@ -3,8 +3,13 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -166,5 +171,52 @@ func TestSortLogs(t *testing.T) {
 		"  continuation of query\n"
 	if got := sortLogs(in); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestAlignImageIDs(t *testing.T) {
+	answers := map[string]string{
+		"/containers/same/json":  `{"ImageManifestDescriptor":{"digest":"sha256:amd64"}}`,
+		"/containers/older/json": `{"ImageManifestDescriptor":{"digest":"sha256:previous"}}`,
+		"/containers/plain/json": `{}`,
+	}
+	socket := filepath.Join(t.TempDir(), "docker.sock")
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(answers[r.URL.Path]))
+	})}
+	go func() { _ = srv.Serve(l) }()
+	defer srv.Close()
+
+	var img apiImage
+	if err := json.Unmarshal([]byte(`{"Id":"sha256:new","Manifests":[
+		{"ID":"sha256:amd64","Kind":"image","Available":true},
+		{"ID":"sha256:previous","Kind":"image","Available":false}]}`), &img); err != nil {
+		t.Fatal(err)
+	}
+	stacks := []DockerStack{{Services: []DockerService{
+		{Image: "mongo:8", Containers: []DockerContainer{
+			{ID: "same", ImageID: "sha256:old"},
+			{ID: "older", ImageID: "sha256:old"},
+			{ID: "plain", ImageID: "sha256:old"},
+		}},
+		// classic image store: no manifests listed
+		{Image: "redis:7", Containers: []DockerContainer{{ID: "same", ImageID: "sha256:old"}}},
+	}}}
+	d := &dockerModule{client: newDockerClient(socket)}
+	d.alignImageIDs(context.Background(), stacks, map[string]apiImage{"mongo:8": img, "redis:7": {ID: "sha256:new"}})
+
+	got := []string{}
+	for _, svc := range stacks[0].Services {
+		for _, c := range svc.Containers {
+			got = append(got, c.ImageID)
+		}
+	}
+	want := []string{"sha256:new", "sha256:old", "sha256:old", "sha256:old"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("image ids = %v, want %v", got, want)
 	}
 }

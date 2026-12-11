@@ -77,6 +77,12 @@ type apiContainer struct {
 type apiImage struct {
 	ID          string   `json:"Id"`
 	RepoDigests []string `json:"RepoDigests"`
+	// platform manifests of the index (?manifests=1, containerd image store only)
+	Manifests []struct {
+		ID        string `json:"ID"`
+		Kind      string `json:"Kind"`
+		Available bool   `json:"Available"`
+	} `json:"Manifests"`
 }
 
 const (
@@ -269,6 +275,7 @@ func (d *dockerModule) collect(ctx context.Context) (*DockerReport, error) {
 
 	images := []DockerImage{}
 	seen := map[string]bool{}
+	local := map[string]apiImage{}
 	for _, st := range stacks {
 		for _, svc := range st.Services {
 			if svc.Image == "" || seen[svc.Image] || strings.HasPrefix(svc.Image, "sha256:") {
@@ -277,7 +284,8 @@ func (d *dockerModule) collect(ctx context.Context) (*DockerReport, error) {
 			seen[svc.Image] = true
 			img := DockerImage{Ref: svc.Image, Digests: []string{}}
 			var ai apiImage
-			if err := d.client.get(ctx, "/images/"+svc.Image+"/json", &ai); err == nil {
+			if err := d.client.get(ctx, "/images/"+svc.Image+"/json?manifests=1", &ai); err == nil {
+				local[svc.Image] = ai
 				img.ID = ai.ID
 				if ref, err := parseRef(svc.Image); err == nil {
 					img.Digests = localDigests(ref, ai.RepoDigests)
@@ -289,6 +297,7 @@ func (d *dockerModule) collect(ctx context.Context) (*DockerReport, error) {
 			images = append(images, img)
 		}
 	}
+	d.alignImageIDs(ctx, stacks, local)
 	return &DockerReport{
 		CheckedAt:  time.Now().UnixMilli(),
 		Engine:     engine,
@@ -297,6 +306,39 @@ func (d *dockerModule) collect(ctx context.Context) (*DockerReport, error) {
 		Images:     images,
 		LogCollect: logCollect,
 	}, nil
+}
+
+// A tag republished with a new index but the same manifest for this platform changes the image id
+// while compose sees nothing to recreate: such a container is reported on the current image of its
+// tag, else the hub would show it to redeploy forever.
+func (d *dockerModule) alignImageIDs(ctx context.Context, stacks []DockerStack, local map[string]apiImage) {
+	for _, st := range stacks {
+		for _, svc := range st.Services {
+			img := local[svc.Image]
+			current := map[string]bool{}
+			for _, m := range img.Manifests {
+				if m.Kind == "image" && m.Available {
+					current[m.ID] = true
+				}
+			}
+			if len(current) == 0 {
+				continue
+			}
+			for i, c := range svc.Containers {
+				if c.ImageID == img.ID {
+					continue
+				}
+				var ins struct {
+					ImageManifestDescriptor struct {
+						Digest string `json:"digest"`
+					} `json:"ImageManifestDescriptor"`
+				}
+				if d.client.get(ctx, "/containers/"+c.ID+"/json", &ins) == nil && current[ins.ImageManifestDescriptor.Digest] {
+					svc.Containers[i].ImageID = img.ID
+				}
+			}
+		}
+	}
 }
 
 // watchEvents calls changed after container events (start, stop, die, health...), until ctx
