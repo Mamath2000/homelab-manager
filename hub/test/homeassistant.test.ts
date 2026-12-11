@@ -408,6 +408,14 @@ test('tops rank online hosts that are not roaming; disk = worst volume', () => {
   assert.deepEqual([cpu.top1_name, cpu.top1_cpu, cpu.top2_name, cpu.top2_cpu, cpu.top3_name], ['b', 55.6, 'a', 10, null]);
   const disk = JSON.parse(find(devices, ROOT_ID, 'top_disk', 'attributes')!);
   assert.deepEqual([disk.top1_disk, disk.top1_volume, disk.top2_disk, disk.top2_volume], [91.3, '/data', 60, '/']);
+  // a metric switched off on a host does not rank it, the others still do
+  const muted = build(
+    [{ ...a, healthOverrides: { memoryEnabled: false, diskEnabled: false } }, b].map((h) => ({ host: h, online: true, busy: false })),
+    opts,
+  );
+  assert.equal(find(muted.devices, ROOT_ID, 'top_mem'), 'b');
+  assert.equal(find(muted.devices, ROOT_ID, 'top_disk'), 'b');
+  assert.equal(JSON.parse(find(muted.devices, ROOT_ID, 'top_cpu', 'attributes')!).top2_name, 'a');
   // off: no tops
   const quiet = build([{ host: a, online: true, busy: false }], { ...opts, publication: { ...FULL_PUBLICATION, tops: false } });
   assert.equal(find(quiet.devices, ROOT_ID, 'top_cpu'), undefined);

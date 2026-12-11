@@ -68,8 +68,9 @@ export function hostBlock(ctx: Context, hosts: HostState[], keys: Map<string, st
   // hosts with a device (the commands of the root go to them only)
   const published = new Set<string>();
 
-  // hosts ranked by load for the tops: online, not roaming (their last values would be stale)
-  const loads: { name: string; cpu: number; mem: number; disk: number | null; volume: string | null }[] = [];
+  // hosts ranked by load for the tops: online, not roaming (their last values would be stale); a metric whose alerts
+  // are switched off on a host does not rank it
+  const loads: { name: string; cpu: number | null; mem: number | null; disk: number | null; volume: string | null }[] = [];
 
   const stackLabel: Record<string, string> = { running: 'En marche', partial: 'Partielle', stopped: 'Arrêtée', down: 'Down' };
 
@@ -96,7 +97,15 @@ export function hostBlock(ctx: Context, hosts: HostState[], keys: Map<string, st
       const worst = host.health?.disks?.volumes.reduce<{ mountpoint: string; percent: number } | null>(
         (acc, v) => (!acc || v.percent > acc.percent ? v : acc), null,
       );
-      loads.push({ name: host.name, cpu: sys.cpuPercent, mem: sys.memPercent, disk: worst?.percent ?? null, volume: worst?.mountpoint ?? null });
+      const off = host.healthOverrides;
+      const disk = off?.diskEnabled === false ? null : worst;
+      loads.push({
+        name: host.name,
+        cpu: off?.cpuEnabled === false ? null : sys.cpuPercent,
+        mem: off?.memoryEnabled === false ? null : sys.memPercent,
+        disk: disk?.percent ?? null,
+        volume: disk?.mountpoint ?? null,
+      });
     }
 
     const parts = hostParts(ctx, host, managed.length, tracked.filter((g) => g.hostId === hid).length);
