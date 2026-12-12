@@ -83,7 +83,7 @@ Voir [Sécurité des commandes](#sécurité-des-commandes).
 
 ### Rôles du hub
 
-Aucun au départ : **Ajouter** prend un à un les rôles **Omada** et **ESPHome** (un rôle Home Assistant de site ne propose que ceux de son site). Chaque rôle ajouté a une entité **Connexion &lt;rôle&gt;** (connectivité), sur Homelab Manager ou sur l'appareil du site du rôle : le dernier relevé du contrôleur Omada, ou la connexion du hub au broker d'ESPHome (inconnue tant qu'elle n'est pas établie). Il se règle ensuite sur :
+Aucun au départ : **Ajouter** prend un à un les rôles **Omada**, **ESPHome**, **PBS**, **PVE**, **Broker MQTT** et **Logs** (un rôle Home Assistant de site ne propose que ceux de son site ; pour les quatre derniers, c'est le site de l'hôte qui porte le rôle). Chaque rôle ajouté a une entité **Connexion &lt;rôle&gt;** (connectivité), sur Homelab Manager ou sur l'appareil du site du rôle : le dernier relevé du contrôleur Omada, ou la connexion du hub au broker d'ESPHome (inconnue tant qu'elle n'est pas établie). Un rôle Omada ou ESPHome se règle ensuite sur :
 
 | Choix | Publié |
 |---|---|
@@ -91,6 +91,16 @@ Aucun au départ : **Ajouter** prend un à un les rôles **Omada** et **ESPHome*
 | Appareils | un appareil par appareil que voit le rôle (appareils du dernier relevé du contrôleur Omada, ESP détectés sur le broker), enregistré comme équipement ou non, sans appareil intermédiaire pour le rôle |
 
 Un appareil porte **État** (connectivité), et avec Diagnostics l'adresse IP et le firmware. **Capteurs CPU / mémoire** (Omada) ajoute les deux mesures. Un appareil enregistré comme équipement porte aussi **Alertes** et **Problème**, et garde l'identifiant qu'il avait comme équipement (mêmes `unique_id`) ; les autres ne sont pas surveillés par le hub et n'ont pas d'alerte. Enregistrer ensuite un appareil comme équipement change donc son identifiant : il est retiré puis annoncé de nouveau. Les sous-équipements d'un ESP n'ont pas d'appareil, leurs alertes comptent avec celles de l'ESP.
+
+Les rôles PBS, PVE, Broker MQTT et Logs ne voient pas d'appareils : rien à régler, aucune alerte. À côté de leur connexion, au même endroit :
+
+| Rôle | Connexion | Entités |
+|---|---|---|
+| PBS principal | dernier relevé | un capteur par datastore : remplissage en % (attributs `used`, `total`, en octets) |
+| PBS hors site | dernier relevé et dernier rapport de l'agent | le remplissage du datastore de destination |
+| PVE | dernier relevé | **VM** et **CT** : leur nombre, arrêtés compris |
+| Broker MQTT | connexion du hub (sondes, Home Assistant) | **Accès anonyme**, **Comptes gérés** (capteurs binaires) |
+| Logs | dernier relevé | **Émetteurs 24 h** |
 
 Un nouveau rôle publie les trois synthèses et le top 5, sans appareil par hôte. Changer un réglage retire de Home Assistant ce qui n'est plus publié : un appareil entier, ou les entités retirées d'un appareil qui reste (actions, diagnostics…).
 

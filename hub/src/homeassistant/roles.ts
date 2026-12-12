@@ -1,6 +1,7 @@
 // The roles of the hub a publication names (homelab#448): Omada controllers and ESPHome. Each one has a connectivity
 // entity on the root or the site of the role (hub.ts, homelab#440). Alerts only: its alerts go there too. Devices: one device per device the role sees, registered as equipment or
-// not; a registered one keeps the id and topics it had as equipment (its unique ids stay).
+// not; a registered one keeps the id and topics it had as equipment (its unique ids stay). A role that sees no device
+// (PBS, PVE, MQTT broker, logs, homelab#449) publishes information beside its connectivity, never alerts.
 import type { Alert } from './alerts.js';
 import { hostAlerts as rolledUp } from './alerts.js';
 import { diag, EQUIPMENT_PREFIX, ESPHOME_PREFIX, OMADA_PREFIX, slug, type Context, type EquipmentState } from './device.js';
@@ -18,10 +19,21 @@ export interface RoleDevice {
   alertIds: string[]; // equipments whose alerts are the role's (itself, its sub-devices)
 }
 
+// One entity of a role that sees no device: a flag (boolean) or a measure. null: unknown.
+export interface RoleInfo {
+  key: string; // end of its unique id (role_<id>_<key>)
+  name: string;
+  value: boolean | number | null;
+  binary?: boolean;
+  extra?: Record<string, unknown>;
+  attributes?: Record<string, unknown>;
+}
+
 export interface RoleState {
   id: string;
   name: string;
-  type: 'omada' | 'esphome';
+  type: 'omada' | 'esphome' | 'info';
+  info?: RoleInfo[]; // type info
   siteId?: string;
   online: boolean | null; // the connection of the hub to the role (controller, broker); null: unknown
   devices: RoleDevice[];
@@ -46,6 +58,10 @@ export function roleBlock(ctx: Context, equipments: EquipmentState[]) {
     const role = opts.roles?.find((r) => r.id === chosen.id);
     if (!role || !inScope(role.siteId)) continue;
     if (role.siteId) sites.add(role.siteId);
+    if (role.type === 'info') {
+      published.push({ role });
+      continue;
+    }
     if (chosen.mode === 'alerts') {
       published.push({ role, alerts: alertsOf(role.devices.flatMap((x) => x.alertIds)) });
       continue;

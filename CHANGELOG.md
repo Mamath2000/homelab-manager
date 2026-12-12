@@ -6,6 +6,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Ajouté
 
+- **Home Assistant, rôles PBS, PVE, broker MQTT et logs** (homelab#449) : ils s'ajoutent aux rôles du hub publiés, avec leur connexion et des informations (remplissage des datastores, nombre de VM et de CT, accès anonyme et gestion des comptes du broker, émetteurs de logs sur 24 h), sans alerte. Voir [Rôles du hub](docs/home-assistant.md#rôles-du-hub).
+
 - **CPU et mémoire des équipements Omada** (homelab#452) : la fiche d'un équipement montre les courbes CPU et mémoire sur 48 h, avec la valeur courante et les seuils 85 / 95 % ; un point par relevé (5 min). La publication Home Assistant ne change pas. Voir [Équipements](docs/equipements.md).
 
 - **Home Assistant, connexion des rôles** (homelab#440) : chaque rôle Omada ou ESPHome publié a une entité **Connexion &lt;rôle&gt;**, sur Homelab Manager ou l'appareil de son site. Voir [Rôles du hub](docs/home-assistant.md#rôles-du-hub).

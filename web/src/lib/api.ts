@@ -788,7 +788,7 @@ export interface AccountSecret {
 // What a home-assistant role publishes (homelab#448), see hub/src/homeassistant/publication.ts
 export type HaLine = 'apt' | 'docker' | 'backup';
 export type HaLineMode = 'none' | 'summary' | 'hosts';
-export type HaRoleMode = 'alerts' | 'devices';
+export type HaRoleMode = 'alerts' | 'devices' | 'info';
 export interface HaRolePublication {
   id: string;
   mode: HaRoleMode;
@@ -820,8 +820,8 @@ export interface HomeAssistantSettings {
   discoveryPrefix: string;
   publicUrl: string;
   publication: HaPublication;
-  // the Omada and ESPHome roles it may publish
-  hubRoles: { id: string; name: string; type: 'omada' | 'esphome' }[];
+  // the roles of the hub it may publish; info: PBS, PVE, MQTT broker, logs (nothing to choose)
+  hubRoles: { id: string; name: string; type: 'omada' | 'esphome' | 'info' }[];
   // full mode only
   groupBySite: boolean;
   status: {

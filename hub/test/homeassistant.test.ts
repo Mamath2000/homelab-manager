@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { datastoreInfo } from '../src/homeassistant/roleInfo.js';
 import { createServer, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { Aedes } from 'aedes';
@@ -686,6 +687,25 @@ test('publication: a role as alerts only adds its entities to its site, as devic
 
   // a role of another site publishes nothing
   assert.ok(!publish('devices', false, { siteId: 's2' }).devices.some((d) => d.id.startsWith('hm_eq_') || d.id.startsWith('hm_omada_')));
+});
+
+test('publication: a role that sees no device adds its connectivity and information, never alerts', () => {
+  const roles = [{
+    id: 'pbs-primary', name: 'PBS principal', type: 'info' as const, siteId: 's1', online: true, devices: [],
+    info: [datastoreInfo('PBS principal', 'main.store', { used: 250, total: 1000 }), { key: 'flag', name: 'Flag', binary: true, value: null }],
+  }];
+  const publication = normalizePublication({ roles: [{ id: 'pbs-primary', mode: 'info', sensors: true }] });
+  assert.deepEqual(publication.roles, [{ id: 'pbs-primary', mode: 'info', sensors: false }]);
+  const { devices } = build([], { ...opts, groupBySite: true, sites, roles, publication });
+  const site = components(devices, 'hm_site_s1');
+  assert.deepEqual(Object.keys(site).filter((k) => k.startsWith('role_')).sort(), ['role_pbs-primary_connectivity', 'role_pbs-primary_flag', 'role_pbs-primary_store_main_store']);
+  assert.equal(find(devices, 'hm_site_s1', 'role_pbs-primary_store_main_store'), '25');
+  assert.deepEqual(JSON.parse(find(devices, 'hm_site_s1', 'role_pbs-primary_store_main_store', 'attributes')!), { used: 250, total: 1000 });
+  assert.equal(find(devices, 'hm_site_s1', 'role_pbs-primary_flag'), 'None');
+  assert.equal(previewOf(devices).blocks.roles.devices, 0);
+  // removed from the publication: nothing of it left
+  const without = build([], { ...opts, groupBySite: true, sites, roles, publication: normalizePublication({}) });
+  assert.ok(!without.devices.some((d) => Object.keys(components(without.devices, d.id)).some((k) => k.startsWith('role_'))));
 });
 
 test('group by site: root > site > host, sites without a member or unknown stay out', () => {

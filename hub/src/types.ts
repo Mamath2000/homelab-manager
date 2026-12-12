@@ -855,7 +855,8 @@ export type HaLineMode = 'none' | 'summary' | 'hosts';
 
 // A role of the hub published to a Home Assistant (omada-controller or esphome): its alerts only, or every device it
 // sees (sensors: CPU and memory of the Omada ones).
-export type HaRoleMode = 'alerts' | 'devices';
+// info: a role that sees no device (PBS, PVE, MQTT broker, logs, homelab#449), nothing to choose
+export type HaRoleMode = 'alerts' | 'devices' | 'info';
 export interface HaRolePublication {
   id: string; // role id
   mode: HaRoleMode;

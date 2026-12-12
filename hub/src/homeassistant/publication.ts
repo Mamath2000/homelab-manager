@@ -6,7 +6,7 @@ import type { HaDetail, HaLine, HaLineMode, HaPublication, HaRoleMode, HaRolePub
 export const HA_LINES: readonly HaLine[] = ['apt', 'docker', 'backup'];
 export const HA_LINE_MODES: readonly HaLineMode[] = ['none', 'summary', 'hosts'];
 export const HA_OPTIONS = ['ups', 'sessions', 'diagnostics', 'agentUpdate'] as const;
-export const HA_ROLE_MODES: readonly HaRoleMode[] = ['alerts', 'devices'];
+export const HA_ROLE_MODES: readonly HaRoleMode[] = ['alerts', 'devices', 'info'];
 
 // a new role: the summaries and the top 5, no device per host
 export const DEFAULT_PUBLICATION: HaPublication = {

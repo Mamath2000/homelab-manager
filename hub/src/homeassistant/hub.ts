@@ -16,6 +16,13 @@ export function hubBlock(ctx: Context, equipments: EquipmentState[], roles: { pu
     for (const { role, alerts: list } of roles.published) {
       if (parentOf(role.siteId) !== parent) continue;
       d.binary(`role_${role.id}_connectivity`, `Connexion ${role.name}`, role.online, { device_class: 'connectivity' });
+      for (const x of role.info ?? []) {
+        const key = `role_${role.id}_${x.key}`;
+        const extra = { ...x.extra, ...(x.attributes ? { json_attributes_topic: `${topic}/${deviceKey}/${key}/attributes` } : {}) };
+        if (x.binary) d.binary(key, x.name, x.value as boolean | null, extra);
+        else d.sensor(key, x.name, x.value as number | null, extra);
+        if (x.attributes) d.attributes(key, x.attributes);
+      }
       if (!list) continue;
       const key = `role_${role.id}_alerts`;
       d.sensor(key, `Alertes ${role.name}`, list.length, { icon: 'mdi:alert-outline', json_attributes_topic: `${topic}/${deviceKey}/${key}/attributes` });

@@ -4,6 +4,7 @@ import { loadSites } from '../catalog.js';
 import { roles } from '../db.js';
 import { bridgeOf, brokerOnline, loadHaBridgeSettings, previewBridge, type HomeAssistantBridges } from '../homeassistant/bridge.js';
 import { HA_LINE_MODES, HA_LINES, HA_OPTIONS, HA_ROLE_MODES, normalizePublication } from '../homeassistant/publication.js';
+import { infoRoles, roleSite } from '../homeassistant/roleInfo.js';
 import { SAFE_URL } from '../hubUrl.js';
 import { rolesSaved } from '../roleEvents.js';
 import { allRoles, haRoles, newRoleId, roleConflict } from '../roles.js';
@@ -90,8 +91,12 @@ export const haRoleName = (mode: 'full' | 'site', siteName?: string) => (mode ==
 const IDLE = { state: 'disabled' as const, error: null, devices: 0, lastPublishAt: null };
 
 // the roles a Home Assistant may publish: all of them, or those of its site
-function publishable(siteId?: string) {
-  const list: { id: string; name: string; type: 'omada' | 'esphome' }[] = [];
+async function publishable(siteId?: string) {
+  const list: { id: string; name: string; type: 'omada' | 'esphome' | 'info' }[] = [];
+  for (const r of infoRoles()) {
+    if (siteId && (await roleSite(r)) !== siteId) continue;
+    list.push({ id: r._id, name: r.name, type: 'info' });
+  }
   for (const r of allRoles()) {
     if (r.type !== 'omada-controller' && r.type !== 'esphome') continue;
     if (siteId && r.config.siteId !== siteId) continue;
@@ -101,9 +106,9 @@ function publishable(siteId?: string) {
 }
 
 // the role as its screen shows it, with the state of its bridge
-function dto(r: HomeAssistantRole) {
+async function dto(r: HomeAssistantRole) {
   const { siteId, groupBySite, publication, detail: _legacy, ...config } = r.config;
-  return { id: r._id, name: r.name, ...config, siteId: siteId ?? null, groupBySite: !!groupBySite, publication: normalizePublication(publication), hubRoles: publishable(siteId), status: bridgeOf(r._id)?.status() ?? IDLE };
+  return { id: r._id, name: r.name, ...config, siteId: siteId ?? null, groupBySite: !!groupBySite, publication: normalizePublication(publication), hubRoles: await publishable(siteId), status: bridgeOf(r._id)?.status() ?? IDLE };
 }
 
 export function registerHomeAssistantRoutes(app: FastifyInstance, bridges: HomeAssistantBridges) {
@@ -145,7 +150,7 @@ export function registerHomeAssistantRoutes(app: FastifyInstance, bridges: HomeA
     await roles.insertOne(doc);
     req.auditNote = { target: { kind: 'role', id: doc._id, name }, details: { type: doc.type, carrier: 'hub', brokerId: config.brokerId, mode: config.mode, ...(config.siteId ? { siteId: config.siteId } : {}) } };
     await saved();
-    return reply.code(201).send(dto(doc));
+    return reply.code(201).send(await dto(doc));
   });
 
   app.put<{ Params: { id: string }; Body: RoleBody }>('/api/settings/homeassistant/:id', { schema: { body: roleBody } }, async (req, reply) => {

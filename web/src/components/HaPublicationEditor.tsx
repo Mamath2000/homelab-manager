@@ -43,7 +43,7 @@ function HubRolesBlock({ publication: p, onChange, hubRoles }: { publication: Ha
   return (
     <Section
       title="Rôles du hub"
-      actions={<Button size="sm" variant="ghost" icon={Plus} disabled={!free.length} title={free.length ? undefined : 'Aucun autre rôle Omada ou ESPHome dans ce périmètre'} onClick={() => setAdding(!adding)}>Ajouter</Button>}
+      actions={<Button size="sm" variant="ghost" icon={Plus} disabled={!free.length} title={free.length ? undefined : 'Aucun autre rôle dans ce périmètre'} onClick={() => setAdding(!adding)}>Ajouter</Button>}
     >
       {adding && free.length > 0 && (
         <select
@@ -52,7 +52,8 @@ function HubRolesBlock({ publication: p, onChange, hubRoles }: { publication: Ha
           value=""
           onChange={(ev) => {
             if (!ev.target.value) return;
-            onChange({ ...p, roles: [...p.roles, { id: ev.target.value, mode: 'devices', sensors: false }] });
+            const mode = free.find((r) => r.id === ev.target.value)?.type === 'info' ? 'info' : 'devices';
+            onChange({ ...p, roles: [...p.roles, { id: ev.target.value, mode, sensors: false }] });
             setAdding(false);
           }}
         >
@@ -68,12 +69,12 @@ function HubRolesBlock({ publication: p, onChange, hubRoles }: { publication: Ha
           <div key={x.id} className="space-y-2 rounded-md border border-line px-3 py-2">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate text-sm text-zinc-200">{name}</span>
-              <Segmented label={name} options={HA_ROLE_CHOICES} value={x.mode} onChange={(mode) => set(x.id, { mode, sensors: mode === 'devices' && x.sensors })} />
+              {x.mode !== 'info' && <Segmented label={name} options={HA_ROLE_CHOICES} value={x.mode} onChange={(mode) => set(x.id, { mode, sensors: mode === 'devices' && x.sensors })} />}
               <Button size="sm" variant="ghost" icon={X} title="Retirer ce rôle" onClick={() => onChange({ ...p, roles: p.roles.filter((r) => r.id !== x.id) })} />
             </div>
             {x.mode === 'devices' && role?.type === 'omada' && <Check label="Capteurs CPU / mémoire" checked={x.sensors} onChange={(sensors) => set(x.id, { sensors })} />}
             <p className="text-xs text-muted">
-              {x.mode === 'alerts' ? 'Connexion, Alertes et Problème du rôle, sur Homelab Manager ou son site.' : 'Connexion du rôle et un appareil par appareil qu’il voit ; les alertes ne concernent que ceux enregistrés comme équipements.'}
+              {x.mode === 'info' ? 'Connexion et informations du rôle, sur Homelab Manager ou son site.' : x.mode === 'alerts' ? 'Connexion, Alertes et Problème du rôle, sur Homelab Manager ou son site.' : 'Connexion du rôle et un appareil par appareil qu’il voit ; les alertes ne concernent que ceux enregistrés comme équipements.'}
             </p>
           </div>
         );

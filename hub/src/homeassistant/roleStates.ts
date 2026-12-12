@@ -1,11 +1,12 @@
 // What the roles named by a publication see, for roleBlock (roles.ts): the devices of the last poll of an Omada
-// controller, the ESPHome devices of the broker of an ESPHome role.
+// controller, the ESPHome devices of the broker of an ESPHome role, and the information of the other roles.
 import { omada } from '../db.js';
 import { esphomeDevices } from '../esphome.js';
 import { omadaPollOf } from '../omadaSync.js';
 import { probeEngine } from '../probes.js';
 import { allRoles, esphomeRoles } from '../roles.js';
 import type { EquipmentDoc, HaPublication, OmadaControllerRole } from '../types.js';
+import { infoRoleStates } from './roleInfo.js';
 import type { RoleState } from './roles.js';
 
 export async function roleStates(pub: HaPublication, equipments: EquipmentDoc[]): Promise<RoleState[]> {
@@ -44,5 +45,5 @@ export async function roleStates(pub: HaPublication, equipments: EquipmentDoc[])
       }),
     });
   }
-  return out;
+  return [...out, ...(await infoRoleStates(chosen))];
 }
