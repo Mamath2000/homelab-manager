@@ -46,7 +46,7 @@ export function HomeAssistantPanel({ roleId, onLeave, onEdit, onRemove }: { role
   // publication being edited, server value until then
   const [draft, setDraft] = useState<HaPublication | null>(null);
   const [groupDraft, setGroupDraft] = useState<boolean | null>(null);
-  const [busy, setBusy] = useState<'save' | 'republish' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'apply' | 'republish' | null>(null);
 
   const publication = draft ?? data?.publication;
   const full = data?.mode !== 'site';
@@ -59,9 +59,9 @@ export function HomeAssistantPanel({ roleId, onLeave, onEdit, onRemove }: { role
     placeholderData: (prev) => prev,
   });
 
-  const save = async () => {
+  const save = async (as: 'save' | 'apply' = 'save') => {
     if (!data || !publication) return false;
-    setBusy('save');
+    setBusy(as);
     try {
       const next = await api.saveHomeAssistant(roleId, { ...inputOf(data), publication, groupBySite });
       qc.setQueryData(haQueryKey(roleId), next);
@@ -109,8 +109,8 @@ export function HomeAssistantPanel({ roleId, onLeave, onEdit, onRemove }: { role
           size="sm"
           icon={RefreshCw}
           loading={busy === 'republish'}
-          disabled={st.state !== 'connected' || dirty || !!busy}
-          title={dirty ? 'Enregistrer ou annuler la publication avant de republier' : `Supprime tout ce que le hub a publié dans la découverte (${data.discoveryPrefix}/device/homelab/#), puis renvoie configurations et états`}
+          disabled={!!busy}
+          title={`Supprime tout ce que le hub a publié dans la découverte (${data.discoveryPrefix}/device/homelab/#), puis renvoie configurations et états${dirty ? ' (selon la publication enregistrée)' : ''}`}
           onClick={() => void republish()}
         >
           Republier la découverte
@@ -156,7 +156,7 @@ export function HomeAssistantPanel({ roleId, onLeave, onEdit, onRemove }: { role
         onGroupBySite={setGroupDraft}
       />
 
-      <SettingsFormActions dirty={dirty} saving={busy === 'save'} onSave={() => void saveAndLeave()} onCancel={() => { discard(); leave(); }} />
+      <SettingsFormActions dirty={dirty} saving={busy === 'save'} onSave={() => void saveAndLeave()} onApply={() => void save('apply')} applying={busy === 'apply'} onCancel={() => { discard(); leave(); }} />
     </Panel>
   );
 }
