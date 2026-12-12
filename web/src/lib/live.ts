@@ -104,6 +104,7 @@ export function useLiveEvents(enabled: boolean) {
       qc.invalidateQueries({ queryKey: keys.equipments });
       qc.invalidateQueries({ queryKey: keys.status });
       qc.invalidateQueries({ queryKey: keys.equipmentAlerts(id) });
+      qc.invalidateQueries({ queryKey: keys.equipmentMetrics(id) });
     });
     es.addEventListener('equipment.deleted', () => {
       qc.invalidateQueries({ queryKey: keys.equipments });

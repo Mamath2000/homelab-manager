@@ -3,7 +3,7 @@ import { config } from './config.js';
 
 // the journal of the key actions is kept one year, then dropped by Mongo itself (no purge from the hub)
 export const AUDIT_RETENTION_DAYS = 365;
-import type { PbsAgentLink, AgentSettings, BackupDoc, BackupStatDoc, StorageUsageDoc, BackupJobDoc, EquipmentAlertDoc, EquipmentDoc, GuestDoc, HealthMetricDoc, HealthSettings, HostAlertDoc, PveSettings, LegacyHomeAssistantSettings, HostDoc, JobDoc, PbsSettings, PbsRemoteSettings, ProbeDayDoc, ProbeDoc, ProbeMeasureDoc, PkiDoc, UiTlsDoc, ApiKeyDoc, AuditDoc, LogCutoffDoc, LogIgnoreRuleDoc, PasskeyDoc, StoredRoleDoc, OmadaStateDoc, EsphomeDeviceDoc, SessionDoc, SetupProfile, SitesSettings, TagsSettings, UserDoc } from './types.js';
+import type { PbsAgentLink, AgentSettings, BackupDoc, BackupStatDoc, StorageUsageDoc, BackupJobDoc, EquipmentAlertDoc, EquipmentMetricDoc, EquipmentDoc, GuestDoc, HealthMetricDoc, HealthSettings, HostAlertDoc, PveSettings, LegacyHomeAssistantSettings, HostDoc, JobDoc, PbsSettings, PbsRemoteSettings, ProbeDayDoc, ProbeDoc, ProbeMeasureDoc, PkiDoc, UiTlsDoc, ApiKeyDoc, AuditDoc, LogCutoffDoc, LogIgnoreRuleDoc, PasskeyDoc, StoredRoleDoc, OmadaStateDoc, EsphomeDeviceDoc, SessionDoc, SetupProfile, SitesSettings, TagsSettings, UserDoc } from './types.js';
 
 // an account given apart from the URL (no escaping of the password); none: the URL as it is (with its own account, if any)
 const client = new MongoClient(
@@ -30,6 +30,7 @@ export let probeDays: Collection<ProbeDayDoc>;
 export let probeMeasures: Collection<ProbeMeasureDoc>;
 export let equipments: Collection<EquipmentDoc>;
 export let equipmentAlerts: Collection<EquipmentAlertDoc>;
+export let equipmentMetrics: Collection<EquipmentMetricDoc>;
 export let roles: Collection<StoredRoleDoc>;
 export let omada: Collection<OmadaStateDoc>;
 // the ESPHome devices seen on the brokers of the esphome role (esphome.ts)
@@ -65,6 +66,7 @@ export async function connectDb() {
   probeMeasures = db.collection('probeMeasures');
   equipments = db.collection('equipments');
   equipmentAlerts = db.collection('equipmentAlerts');
+  equipmentMetrics = db.collection('equipmentMetrics');
   roles = db.collection('roles');
   omada = db.collection('omada');
   esphome = db.collection('esphome');
@@ -124,6 +126,8 @@ export async function connectDb() {
     equipmentAlerts.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'equipment_alerts_ttl' }),
     healthMetrics.createIndex({ hostId: 1, category: 1, sampledAt: -1 }),
     healthMetrics.createIndex({ sampledAt: 1 }, { expireAfterSeconds: 48 * 3600, name: 'health_metrics_ttl' }),
+    equipmentMetrics.createIndex({ equipmentId: 1, sampledAt: 1 }),
+    equipmentMetrics.createIndex({ sampledAt: 1 }, { expireAfterSeconds: 48 * 3600, name: 'equipment_metrics_ttl' }),
     // "role" was renamed "profile" (the roles are now the ones of the hub); accounts created before roles existed keep
     // full access, "monitor" was renamed "operator" (and lost the settings)
     users.updateMany({ profile: { $exists: false } }, [

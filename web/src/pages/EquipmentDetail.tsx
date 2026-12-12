@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { ArrowLeft, RefreshCw, Router, ScrollText, Settings, Trash2 } from 'lucide-react';
 import { AlertTimeline } from '../components/AlertTimeline';
+import { EquipmentLoad } from '../components/EquipmentLoad';
 import { EquipmentModal, VpnProbesWarning } from '../components/Equipment';
 import { SOURCE_LABELS, TYPE_LABELS, equipmentTone, useSiteName } from '../lib/equipment';
 import { HeaderTitle } from '../components/HeaderSlot';
@@ -170,6 +171,7 @@ function EquipmentPage({ equipment: e }: { equipment: Equipment }) {
           </dl>
         </section>
 
+        {synced && <EquipmentLoad id={e.id} />}
         <AlertTimeline kind="equipment" id={e.id} />
         <ProbesPanel owner={{ kind: 'equipment', equipment: e }} />
       </div>

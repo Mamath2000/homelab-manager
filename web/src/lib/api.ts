@@ -2355,6 +2355,7 @@ export const api = {
   deleteEquipment: (id: string) => request<void>('DELETE', `/api/equipments/${id}`),
   // bulk: the ones that cannot go (they carry a role) are in skipped, the others are deleted
   deleteEquipments: (ids: string[]) => request<{ deleted: number; skipped: { id: string; name: string | null; error: string }[] }>('POST', '/api/equipments/delete', { ids }),
+  equipmentMetrics: (id: string) => request<{ samples: { sampledAt: string; cpu?: number; mem?: number }[]; warning: number; alert: number }>('GET', `/api/equipments/${id}/metrics`),
   equipmentAlerts: (id: string) => request<{ days: HostAlertDay[] }>('GET', `/api/equipments/${id}/alerts`),
   hostHealth:  (id: string, hours = 1) => request<{ samples: { category: 'system' | 'disks' | 'smart' | 'raid'; sampledAt: string; report: HealthSystem | HealthDisks | HealthSmart | HealthRaid }[] }>('GET', `/api/hosts/${id}/health?hours=${hours}`),
   saveHostSmartDevices: (id: string, devices: string[]) => request<{ devices: string[] }>('PUT', `/api/hosts/${id}/health/smart`, { devices }),

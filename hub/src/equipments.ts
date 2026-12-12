@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 import type { ObjectId } from 'mongodb';
-import { equipments, probes } from './db.js';
+import { equipmentMetrics, equipments, probes } from './db.js';
 import { publish } from './events.js';
 import { esphomeDevice } from './esphome.js';
 import { carriedBy } from './roles.js';
@@ -75,6 +75,7 @@ export async function removeEquipment(_id: ObjectId) {
   await probes.deleteMany({ 'subject.kind': 'equipment', 'subject.id': _id });
   await equipments.updateMany({ uplinkId: _id }, { $unset: { uplinkId: '' } });
   await equipments.deleteOne({ _id });
+  await equipmentMetrics.deleteMany({ equipmentId: _id });
   publish('probe.config', {});
   publish('equipment.deleted', { id: _id.toHexString() });
   for (const e of below) publish('equipment', { id: e._id.toHexString() });

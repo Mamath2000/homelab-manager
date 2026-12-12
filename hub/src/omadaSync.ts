@@ -1,7 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { ObjectId } from 'mongodb';
 import { sameName } from './catalog.js';
-import { equipments, omada, probes } from './db.js';
+import { equipmentMetrics, equipments, omada, probes } from './db.js';
 import { publish } from './events.js';
 import { omadaSnapshot } from './omada.js';
 import { INTERVAL_RANGE, TIMEOUT_RANGE } from './probes.js';
@@ -78,6 +78,12 @@ export function nativeOf(d: OmadaDevice, now = new Date(), vpns: OmadaVpn[] = []
   };
 }
 
+// The load sample of a poll; null when there is nothing to keep (disconnected, or a device that reports no load).
+export function metricOf(d: OmadaDevice): { cpu?: number; mem?: number } | null {
+  if (!d.connected || (d.cpu === undefined && d.mem === undefined)) return null;
+  return { ...(d.cpu !== undefined ? { cpu: d.cpu } : {}), ...(d.mem !== undefined ? { mem: d.mem } : {}) };
+}
+
 // The probes made with the equipment when it has an address: a ping, and the web interface of the device (HTTPS, self-signed
 // certificate). One the equipment already has (a manual equipment linked) is not made twice.
 export function autoProbes(equipmentId: ObjectId, ip: string | undefined, existing: Pick<ProbeDoc, 'target'>[]): ProbeDoc[] {
@@ -121,6 +127,8 @@ export async function syncEquipments(state: OmadaStateDoc, homelabSiteId?: strin
     if (!p.siteId) unset.siteId = '';
     if (!p.ip) unset.ip = '';
     await equipments.updateOne({ _id: e._id }, { $set: { ...p, native: nativeOf(d, now, state.vpns) }, ...(Object.keys(unset).length ? { $unset: unset } : {}) });
+    const metric = metricOf(d);
+    if (metric) await equipmentMetrics.insertOne({ equipmentId: e._id, sampledAt: now, ...metric });
     publish('equipment', { id: e._id.toHexString() });
   }
 }

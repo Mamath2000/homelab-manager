@@ -54,12 +54,14 @@ Un équipement a au plus deux [domaines](alertes.md#domaines-et-éléments-suivi
 | **Connexion** (`system`) | les checks natifs de la source ; inconnu si la source n'a pas répondu depuis 15 min | équipement d'une source automatique |
 | **Services** (`services`) | une sonde = un élément (en échec : alerte), comme pour un hôte | au moins une sonde |
 
-Un équipement manuel n'a donc que ses sondes. Son niveau est le pire de ses domaines ; sans sonde, il n'est **pas suivi** (gris). Le hub garde ses 30 derniers jours (collection `equipmentAlerts`) pour la frise de sa fiche, comme pour un hôte. Pas d'historique de mesures (voir [Sondes](sondes.md#états)).
+Un équipement manuel n'a donc que ses sondes. Son niveau est le pire de ses domaines ; sans sonde, il n'est **pas suivi** (gris). Le hub garde ses 30 derniers jours (collection `equipmentAlerts`) pour la frise de sa fiche, comme pour un hôte. Les sondes ne gardent pas d'historique de mesures (voir [Sondes](sondes.md#états)) ; seule la charge CPU / mémoire remontée par la source en a un (ci-dessous).
+
+**Charge CPU et mémoire.** À chaque relevé (toutes les 5 minutes), le hub garde le CPU et la mémoire d'un équipement Omada connecté (collection `equipmentMetrics`, 48 heures). Sa fiche en montre les courbes, avec la valeur courante et les seuils des checks natifs (avertissement à 85 %, alerte à 95 %) ; la courbe est coupée pendant un silence. Rien n'est affiché pour un équipement qui ne remonte pas ces mesures.
 
 ## Où le voir
 
 - **Équipements** : la liste en un seul tableau, filtrable par site, type, source (dès qu'il y a plusieurs sources) et recherche (nom, IP). Chaque ligne montre l'état, le type, le site, l'adresse, l'équipement amont et un carré par sonde.
-- **Fiche équipement** : informations, frise des alertes sur 30 jours, état remonté par la source (équipement synchronisé) et panneau **Sondes**.
+- **Fiche équipement** : informations, courbes CPU / mémoire sur 48 h (si la source les remonte), frise des alertes sur 30 jours, état remonté par la source (équipement synchronisé) et panneau **Sondes**.
 - **Tableau de bord** : le bloc **Équipements**, sous les sites, groupé par site. Une colonne par équipement, **un carré par sonde** (haut → bas, vert / rouge / gris) ; la connexion remontée par la source vient en premier. Un équipement sans sonde a un carré vide. Les équipements ne comptent pas dans la couleur des sites ni dans la frise « arrivée des alertes ».
 
 Les équipements n'ont pas d'appareil dans Home Assistant ; leurs alertes remontent dans Alertes et Problème de Homelab Manager : voir [Sondes et équipements](home-assistant.md#sondes-et-équipements).
@@ -75,6 +77,7 @@ Lecture : tous les profils. Écriture : administrateurs.
 | `POST /api/equipments` | créer un équipement manuel ; `ping: true` crée aussi une sonde ping sur `ip` |
 | `PATCH /api/equipments/:id` | modifier ; une chaîne vide efface `siteId`, `ip` ou `uplinkId` ; seul `name` pour un équipement synchronisé |
 | `DELETE /api/equipments/:id` | supprimer, avec ses sondes et son historique |
+| `GET /api/equipments/:id/metrics` | charge CPU / mémoire sur 48 h (`samples`) et seuils (`warning`, `alert`) |
 | `GET /api/equipments/:id/alerts` | les jours de la frise des alertes |
 | `GET`, `POST /api/equipments/:id/probes` | ses sondes, mêmes corps que celles d'un hôte (sans `stack`), voir [Sondes](sondes.md#api) |
 

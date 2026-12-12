@@ -2,9 +2,10 @@ import type { FastifyInstance } from 'fastify';
 import { ObjectId } from 'mongodb';
 import { equipmentAlertDays } from '../alerts.js';
 import { loadSites, sameName } from '../catalog.js';
-import { equipments, parseId, probes } from '../db.js';
+import { equipmentMetrics, equipments, parseId, probes } from '../db.js';
 import { SOURCE_FIELDS, equipmentDto, ipError, removeEquipment, uplinkError } from '../equipments.js';
 import { publish } from '../events.js';
+import { LOAD_ALERT, LOAD_WARN } from '../omadaSync.js';
 import { INTERVAL_RANGE, TIMEOUT_RANGE } from '../probes.js';
 import { carriedBy, carrierDeleteError } from '../roles.js';
 import { EQUIPMENT_TYPES, type EquipmentDoc, type ProbeDoc } from '../types.js';
@@ -78,6 +79,14 @@ export function registerEquipmentRoutes(app: FastifyInstance) {
     const e = _id && (await equipments.findOne({ _id }));
     if (!e) return reply.code(404).send({ error: 'equipment not found' });
     return (await withProbes([e]))[0];
+  });
+
+  // CPU and memory load over the last 48 h, with the thresholds of the native checks
+  app.get<{ Params: { id: string } }>('/api/equipments/:id/metrics', async (req, reply) => {
+    const _id = parseId(req.params.id);
+    if (!_id || !(await equipments.countDocuments({ _id }, { limit: 1 }))) return reply.code(404).send({ error: 'equipment not found' });
+    const docs = await equipmentMetrics.find({ equipmentId: _id, sampledAt: { $gte: new Date(Date.now() - 48 * 3600_000) } }).sort({ sampledAt: 1 }).toArray();
+    return { samples: docs.map(({ sampledAt, cpu, mem }) => ({ sampledAt, cpu, mem })), warning: LOAD_WARN, alert: LOAD_ALERT };
   });
 
   // alerts of the last days, for the timeline of its page

@@ -1797,6 +1797,15 @@ export interface EquipmentNative {
   checks: { key: string; label: string; level: AlertLevel; reason?: string }[];
 }
 
+// CPU and memory load of an equipment at a poll of its source, kept 48 h (homelab#452).
+export interface EquipmentMetricDoc {
+  _id?: ObjectId;
+  equipmentId: ObjectId;
+  sampledAt: Date;
+  cpu?: number;
+  mem?: number;
+}
+
 export interface EquipmentDoc {
   _id: ObjectId;
   siteId?: string;

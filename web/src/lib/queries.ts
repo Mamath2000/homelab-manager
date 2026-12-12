@@ -11,6 +11,7 @@ export const keys = {
   hostAlerts: (id: string) => ['host-alerts', id] as const,
   equipments: ['equipments'] as const,
   equipmentAlerts: (id: string) => ['equipment-alerts', id] as const,
+  equipmentMetrics: (id: string) => ['equipment-metrics', id] as const,
   alerts: ['alerts'] as const,
   status: ['status'] as const,
   sites: ['sites'] as const,
@@ -108,6 +109,10 @@ export function useEquipments() {
 export function useEquipment(id: string | undefined) {
   const q = useEquipments();
   return { ...q, data: q.data?.find((e) => e.id === id) };
+}
+
+export function useEquipmentMetrics(id: string) {
+  return useQuery({ queryKey: keys.equipmentMetrics(id), queryFn: () => api.equipmentMetrics(id) });
 }
 
 export function useEquipmentAlerts(id: string) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ObjectId } from 'mongodb';
-import { autoProbes, candidatesFor, nativeOf, providedBy, VPN_ALERT_POLLS, withMissedPolls } from '../src/omadaSync.js';
+import { autoProbes, candidatesFor, metricOf, nativeOf, providedBy, VPN_ALERT_POLLS, withMissedPolls } from '../src/omadaSync.js';
 import type { OmadaDevice, OmadaVpn } from '../src/types.js';
 
 const device = (o: Partial<OmadaDevice> = {}): OmadaDevice => ({ mac: 'AA:BB:CC:DD:EE:FF', name: 'SG2008P', type: 'switch', model: 'SG2008P', ip: '192.168.0.4', firmware: '3.20', connected: true, siteId: 'o1', ...o });
@@ -14,6 +14,13 @@ test('native checks: connected or not', () => {
   assert.equal(loaded[2].reason, 'Mémoire à 90 %');
   assert.equal(nativeOf(device({ cpu: 97 })).checks[1].level, 'alert');
   assert.equal(nativeOf(device({ connected: false })).checks[0].level, 'alert');
+});
+
+test('load sample: what the device reports, nothing when disconnected or without load', () => {
+  assert.deepEqual(metricOf(device({ cpu: 0, mem: 63 })), { cpu: 0, mem: 63 });
+  assert.deepEqual(metricOf(device({ mem: 63 })), { mem: 63 });
+  assert.equal(metricOf(device()), null);
+  assert.equal(metricOf(device({ cpu: 12, mem: 63, connected: false })), null);
 });
 
 test('provided by the source: type, site of the homelab (when matched), address', () => {
