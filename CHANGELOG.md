@@ -4,6 +4,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ## Non publié
 
+## 1.6.5 - 2026-12-12
+
 ### Ajouté
 
 - **Explorateur de sauvegarde** (homelab#365) : icône **Explorer** sur les sauvegardes `host` et `ct` (grisée pour une VM). Une fenêtre en lecture seule parcourt le catalogue d'un snapshot lu sur l'API du PBS, sans rien monter : fil d'Ariane, filtre, sélecteurs de snapshot et d'archive, sélection de fichiers dans plusieurs dossiers et téléchargement (un fichier tel quel, plusieurs en zip, 100 fichiers et 100 Mo au plus). Jeton `DatastoreReader` volatil sur le namespace, révoqué à la fermeture ; administrateurs seulement, ouverture et téléchargements au journal d'audit.
