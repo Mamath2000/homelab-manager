@@ -171,9 +171,12 @@ function EquipmentPage({ equipment: e }: { equipment: Equipment }) {
           </dl>
         </section>
 
-        {synced && <EquipmentLoad id={e.id} />}
         <AlertTimeline kind="equipment" id={e.id} />
-        <ProbesPanel owner={{ kind: 'equipment', equipment: e }} />
+        {/* load on the left, probes on the right; probes alone take the whole width */}
+        <div className="grid items-start gap-5 xl:grid-cols-2 xl:[&>*:only-child]:col-span-2">
+          {synced && <EquipmentLoad id={e.id} />}
+          <ProbesPanel owner={{ kind: 'equipment', equipment: e }} />
+        </div>
       </div>
 
       {editing && <EquipmentModal equipment={e} onClose={() => setEditing(false)} />}

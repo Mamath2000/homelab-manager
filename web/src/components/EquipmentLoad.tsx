@@ -1,5 +1,7 @@
+import { Activity } from 'lucide-react';
 import { useEquipmentMetrics } from '../lib/queries';
 import { MetricChart, type Metric } from './MetricChart';
+import { Panel } from './ui';
 
 type Load = { cpu?: number; mem?: number };
 const percent = (field: keyof Load, label: string, color: string): Metric<Load> => ({ series: [{ label, color, pick: (r) => r[field] }], unit: ' %', digits: 0, max: 100 });
@@ -17,13 +19,14 @@ export function EquipmentLoad({ id }: { id: string }) {
   const charts = CHARTS.filter((c) => samples.some((s) => s.report[c.key] !== undefined));
   if (!data || !charts.length) return null;
   return (
-    <section className="panel p-3 sm:p-4">
-      <h2 className="mb-3 text-sm font-medium text-zinc-100">CPU et mémoire · 48 h</h2>
-      <div className="grid gap-3 lg:grid-cols-2">
-        {charts.map((c) => (
-          <MetricChart key={c.key} samples={samples} cadence="5 min" maxGapMs={MAX_GAP_MS} metric={percent(c.key, c.label, c.color)} label={c.label} color={c.color} warning={data.warning} alert={data.alert} />
-        ))}
+    <Panel title={<>CPU et mémoire<span className="text-xs font-normal text-muted">48 h</span></>} icon={Activity}>
+      <div className="@container p-3 sm:p-4">
+        <div className="grid gap-3 @2xl:grid-cols-2">
+          {charts.map((c) => (
+            <MetricChart key={c.key} samples={samples} cadence="5 min" maxGapMs={MAX_GAP_MS} metric={percent(c.key, c.label, c.color)} label={c.label} color={c.color} warning={data.warning} alert={data.alert} />
+          ))}
+        </div>
       </div>
-    </section>
+    </Panel>
   );
 }
