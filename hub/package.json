@@ -14,7 +14,7 @@
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
     "@fastify/helmet": "^13.2.0",
-    "@fastify/static": "^10.1.5",
+    "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.3.8",
     "@peculiar/x509": "^3.1.0",
     "@simplewebauthn/server": "^14.1.0",
