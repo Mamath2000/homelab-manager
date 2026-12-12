@@ -73,7 +73,7 @@ function HubRolesBlock({ publication: p, onChange, hubRoles }: { publication: Ha
             </div>
             {x.mode === 'devices' && role?.type === 'omada' && <Check label="Capteurs CPU / mémoire" checked={x.sensors} onChange={(sensors) => set(x.id, { sensors })} />}
             <p className="text-xs text-muted">
-              {x.mode === 'alerts' ? 'Une entité Alertes et une entité Problème sur Homelab Manager ou son site.' : 'Un appareil par appareil vu par le rôle ; les alertes ne concernent que ceux enregistrés comme équipements.'}
+              {x.mode === 'alerts' ? 'Connexion, Alertes et Problème du rôle, sur Homelab Manager ou son site.' : 'Connexion du rôle et un appareil par appareil qu’il voit ; les alertes ne concernent que ceux enregistrés comme équipements.'}
             </p>
           </div>
         );

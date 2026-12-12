@@ -656,7 +656,7 @@ test('publication: a role as alerts only adds its entities to its site, as devic
   };
   const equipments = [{ equipment: e, status: evaluateEquipment(e, { now: Date.now(), probes: [probe] }), probes: [probe] }];
   const roles = [{
-    id: 'omada', name: 'Omada S1', type: 'omada' as const, siteId: 's1',
+    id: 'omada', name: 'Omada S1', type: 'omada' as const, siteId: 's1', online: false,
     devices: [
       { ref: 'AA:BB:CC:00:00:01', name: 'Switch', model: 'SG2008', online: true, cpu: 4, mem: 30, equipmentId: eid, alertIds: [eid] },
       { ref: 'AA:BB:CC:00:00:02', name: 'AP', model: 'EAP', online: false, alertIds: [] },
@@ -669,6 +669,7 @@ test('publication: a role as alerts only adds its entities to its site, as devic
   assert.ok(!alerts.some((d) => d.id.startsWith('hm_eq_') || d.id.startsWith('hm_omada_')));
   assert.equal(find(alerts, 'hm_site_s1', 'role_omada_alerts'), find(alerts, 'hm_site_s1', 'alerts'));
   assert.ok(!('role_omada_alerts' in components(alerts, ROOT_ID)));
+  assert.equal(find(alerts, 'hm_site_s1', 'role_omada_connectivity'), 'OFF');
 
   const { devices } = publish('devices', true);
   const registered = `hm_eq_${eid}`;
@@ -679,6 +680,9 @@ test('publication: a role as alerts only adds its entities to its site, as devic
   assert.equal(find(devices, unknown, 'etat'), 'OFF');
   assert.ok(!('alerts' in components(devices, unknown)));
   assert.equal(previewOf(devices).blocks.roles.devices, 2);
+  // the connectivity of the role stays on its site, without the alerts entities
+  assert.equal(find(devices, 'hm_site_s1', 'role_omada_connectivity'), 'OFF');
+  assert.ok(!('role_omada_alerts' in components(devices, 'hm_site_s1')));
 
   // a role of another site publishes nothing
   assert.ok(!publish('devices', false, { siteId: 's2' }).devices.some((d) => d.id.startsWith('hm_eq_') || d.id.startsWith('hm_omada_')));

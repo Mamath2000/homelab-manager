@@ -83,11 +83,11 @@ Voir [Sécurité des commandes](#sécurité-des-commandes).
 
 ### Rôles du hub
 
-Aucun au départ : **Ajouter** prend un à un les rôles **Omada** et **ESPHome** (un rôle Home Assistant de site ne propose que ceux de son site). Chaque rôle ajouté se règle sur :
+Aucun au départ : **Ajouter** prend un à un les rôles **Omada** et **ESPHome** (un rôle Home Assistant de site ne propose que ceux de son site). Chaque rôle ajouté a une entité **Connexion &lt;rôle&gt;** (connectivité), sur Homelab Manager ou sur l'appareil du site du rôle : le dernier relevé du contrôleur Omada, ou la connexion du hub au broker d'ESPHome (inconnue tant qu'elle n'est pas établie). Il se règle ensuite sur :
 
 | Choix | Publié |
 |---|---|
-| Alertes | deux entités, **Alertes &lt;rôle&gt;** et **Problème &lt;rôle&gt;**, sur Homelab Manager ou sur l'appareil du site du rôle ; aucun appareil |
+| Alertes | deux entités, **Alertes &lt;rôle&gt;** et **Problème &lt;rôle&gt;**, au même endroit ; aucun appareil |
 | Appareils | un appareil par appareil que voit le rôle (appareils du dernier relevé du contrôleur Omada, ESP détectés sur le broker), enregistré comme équipement ou non, sans appareil intermédiaire pour le rôle |
 
 Un appareil porte **État** (connectivité), et avec Diagnostics l'adresse IP et le firmware. **Capteurs CPU / mémoire** (Omada) ajoute les deux mesures. Un appareil enregistré comme équipement porte aussi **Alertes** et **Problème**, et garde l'identifiant qu'il avait comme équipement (mêmes `unique_id`) ; les autres ne sont pas surveillés par le hub et n'ont pas d'alerte. Enregistrer ensuite un appareil comme équipement change donc son identifiant : il est retiré puis annoncé de nouveau. Les sous-équipements d'un ESP n'ont pas d'appareil, leurs alertes comptent avec celles de l'ESP.

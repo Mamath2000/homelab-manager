@@ -2,6 +2,8 @@
 // controller, the ESPHome devices of the broker of an ESPHome role.
 import { omada } from '../db.js';
 import { esphomeDevices } from '../esphome.js';
+import { omadaPollOf } from '../omadaSync.js';
+import { probeEngine } from '../probes.js';
 import { allRoles, esphomeRoles } from '../roles.js';
 import type { EquipmentDoc, HaPublication, OmadaControllerRole } from '../types.js';
 import type { RoleState } from './roles.js';
@@ -12,8 +14,10 @@ export async function roleStates(pub: HaPublication, equipments: EquipmentDoc[])
   const out: RoleState[] = [];
   for (const role of allRoles().filter((r): r is OmadaControllerRole => r.type === 'omada-controller' && chosen.has(r._id))) {
     const state = await omada.findOne({ _id: role._id });
+    const poll = omadaPollOf(role._id);
     out.push({
       id: role._id, name: role.name, type: 'omada', siteId: role.config.siteId,
+      online: poll?.polledAt ? !poll.pollError : null,
       devices: (state?.devices ?? []).map((d) => {
         const equipmentId = linked.get(`omada:${d.mac}`);
         return {
@@ -24,8 +28,10 @@ export async function roleStates(pub: HaPublication, equipments: EquipmentDoc[])
     });
   }
   for (const role of esphomeRoles().filter((r) => chosen.has(r._id))) {
+    const broker = probeEngine()?.pool.status(role.config.brokerId)?.state;
     out.push({
       id: role._id, name: role.name, type: 'esphome', siteId: role.config.siteId,
+      online: !broker || broker === 'connecting' ? null : broker === 'connected',
       devices: esphomeDevices(role.config.brokerId).map((d) => {
         const key = `${d.brokerId}/${d.uniqueId}`;
         const equipmentId = linked.get(`esphome:${key}`);

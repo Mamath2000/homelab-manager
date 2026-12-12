@@ -1,5 +1,5 @@
-// The roles of the hub a publication names (homelab#448): Omada controllers and ESPHome. Alerts only: the entities go on
-// the root or the site of the role (hub.ts). Devices: one device per device the role sees, registered as equipment or
+// The roles of the hub a publication names (homelab#448): Omada controllers and ESPHome. Each one has a connectivity
+// entity on the root or the site of the role (hub.ts, homelab#440). Alerts only: its alerts go there too. Devices: one device per device the role sees, registered as equipment or
 // not; a registered one keeps the id and topics it had as equipment (its unique ids stay).
 import type { Alert } from './alerts.js';
 import { hostAlerts as rolledUp } from './alerts.js';
@@ -23,12 +23,13 @@ export interface RoleState {
   name: string;
   type: 'omada' | 'esphome';
   siteId?: string;
+  online: boolean | null; // the connection of the hub to the role (controller, broker); null: unknown
   devices: RoleDevice[];
 }
 
-export interface RoleAlerts {
+export interface PublishedRole {
   role: RoleState;
-  list: Alert[];
+  alerts?: Alert[]; // published as alerts only
 }
 
 export function roleBlock(ctx: Context, equipments: EquipmentState[]) {
@@ -39,16 +40,17 @@ export function roleBlock(ctx: Context, equipments: EquipmentState[]) {
     return e ? rolledUp(e.status).map((a) => ({ ...a, host: e.equipment.name })) : [];
   });
 
-  const roleAlerts: RoleAlerts[] = [];
+  const published: PublishedRole[] = [];
   const sites = new Set<string>(); // sites with something of a role
   for (const chosen of pub.roles) {
     const role = opts.roles?.find((r) => r.id === chosen.id);
     if (!role || !inScope(role.siteId)) continue;
     if (role.siteId) sites.add(role.siteId);
     if (chosen.mode === 'alerts') {
-      roleAlerts.push({ role, list: alertsOf(role.devices.flatMap((x) => x.alertIds)) });
+      published.push({ role, alerts: alertsOf(role.devices.flatMap((x) => x.alertIds)) });
       continue;
     }
+    published.push({ role });
     for (const x of role.devices) {
       const tail = (x.equipmentId ?? x.ref).replace(/[^a-z0-9]/gi, '').slice(-6).toLowerCase();
       const [id, kind] = x.equipmentId
@@ -76,5 +78,5 @@ export function roleBlock(ctx: Context, equipments: EquipmentState[]) {
       d.finish();
     }
   }
-  return { roleAlerts, sites };
+  return { published, sites };
 }

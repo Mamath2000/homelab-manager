@@ -8,6 +8,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 - **CPU et mémoire des équipements Omada** (homelab#452) : la fiche d'un équipement montre les courbes CPU et mémoire sur 48 h, avec la valeur courante et les seuils 85 / 95 % ; un point par relevé (5 min). La publication Home Assistant ne change pas. Voir [Équipements](docs/equipements.md).
 
+- **Home Assistant, connexion des rôles** (homelab#440) : chaque rôle Omada ou ESPHome publié a une entité **Connexion &lt;rôle&gt;**, sur Homelab Manager ou l'appareil de son site. Voir [Rôles du hub](docs/home-assistant.md#rôles-du-hub).
+
 ## 1.6.5 - 2026-12-12
 
 ### Ajouté
