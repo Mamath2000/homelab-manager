@@ -57,21 +57,39 @@ func imagePresent(ctx context.Context, image string) bool {
 	return exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() == nil
 }
 
-// Debian release the client repository of Proxmox serves (amd64 only); "" when not available here.
-func aptBackupCodename() string {
-	if runtime.GOARCH != "amd64" || !hasApt() {
-		return ""
-	}
-	rel := osRelease()
-	if rel["ID"] != "debian" {
-		return ""
-	}
-	switch c := rel["VERSION_CODENAME"]; c {
-	case "bookworm", "trixie":
-		return c
+// Component of the client repository of Proxmox serving this architecture and Debian release, "" when
+// none does. arm64 (Raspberry Pi OS 64 bits included) is only published for trixie, in "test".
+func pbsClientComponent(arch, codename string) string {
+	switch {
+	case arch == "amd64" && (codename == "bookworm" || codename == "trixie"):
+		return "main"
+	case arch == "arm64" && codename == "trixie":
+		return "test"
 	}
 	return ""
 }
+
+// Debian release the client can be installed for by APT; "" when not available here.
+func aptBackupCodename() string {
+	if !hasApt() {
+		return ""
+	}
+	rel := osRelease()
+	if rel["ID"] != "debian" || pbsClientComponent(runtime.GOARCH, rel["VERSION_CODENAME"]) == "" {
+		return ""
+	}
+	return rel["VERSION_CODENAME"]
+}
+
+// APT preferences of the "test" component: only the client is taken from it.
+const pbsClientTestPin = `Package: *
+Pin: release o=Proxmox, l=Proxmox Backup Client-only Debian Repository, c=test
+Pin-Priority: -1
+
+Package: proxmox-backup-client
+Pin: release o=Proxmox, l=Proxmox Backup Client-only Debian Repository, c=test
+Pin-Priority: 500
+`
 
 func osRelease() map[string]string {
 	out := map[string]string{}
@@ -118,7 +136,7 @@ func installBackupClient(ctx context.Context, method string, emit func(string)) 
 	case "apt":
 		codename := aptBackupCodename()
 		if codename == "" {
-			return -1, errors.New("APT install: Debian bookworm or trixie on amd64 only")
+			return -1, errors.New("APT install: Debian bookworm / trixie on amd64, or trixie on arm64 only")
 		}
 		keyring := "/usr/share/keyrings/proxmox-release-" + codename + ".gpg"
 		keyURL := "https://enterprise.proxmox.com/debian/proxmox-release-" + codename + ".gpg"
@@ -133,7 +151,15 @@ func installBackupClient(ctx context.Context, method string, emit func(string)) 
 		if err := os.WriteFile(keyring, key, 0o644); err != nil {
 			return -1, err
 		}
-		list := "deb [signed-by=" + keyring + "] http://download.proxmox.com/debian/pbs-client " + codename + " main\n"
+		component := pbsClientComponent(runtime.GOARCH, codename)
+		// written before the source, so that the component is never usable without its pin
+		if component == "test" {
+			if err := os.WriteFile("/etc/apt/preferences.d/pbs-client", []byte(pbsClientTestPin), 0o644); err != nil {
+				return -1, err
+			}
+			emit("/etc/apt/preferences.d/pbs-client: only proxmox-backup-client is taken from the test component\n")
+		}
+		list := "deb [signed-by=" + keyring + "] http://download.proxmox.com/debian/pbs-client " + codename + " " + component + "\n"
 		if err := os.WriteFile("/etc/apt/sources.list.d/pbs-client.list", []byte(list), 0o644); err != nil {
 			return -1, err
 		}

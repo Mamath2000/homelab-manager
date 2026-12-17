@@ -255,3 +255,18 @@ func TestCheckReleaseKey(t *testing.T) {
 		}
 	}
 }
+
+func TestPbsClientComponent(t *testing.T) {
+	for _, c := range []struct{ arch, codename, want string }{
+		{"amd64", "bookworm", "main"},
+		{"amd64", "trixie", "main"},
+		{"arm64", "trixie", "test"},
+		{"arm64", "bookworm", ""},
+		{"arm", "trixie", ""},
+		{"amd64", "bullseye", ""},
+	} {
+		if got := pbsClientComponent(c.arch, c.codename); got != c.want {
+			t.Errorf("pbsClientComponent(%q, %q) = %q, want %q", c.arch, c.codename, got, c.want)
+		}
+	}
+}

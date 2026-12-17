@@ -6,6 +6,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 ### Ajouté
 
+- **Client PBS sur arm64** : l'installation par APT depuis la fiche hôte est proposée sur Debian / Raspberry Pi OS trixie 64 bits (Raspberry Pi), depuis le composant `test` du dépôt `pbs-client` de Proxmox, limité par un pin au seul client. Demande la mise à jour de l'agent. Voir [Sauvegardes de répertoires](docs/sauvegardes.md#sauvegardes-de-répertoires).
+
 - **Home Assistant, bouton « Appliquer »** (homelab#449) : la publication d'un rôle s'enregistre sans quitter l'écran, et « Republier la découverte » reste disponible avec des modifications en cours (publication enregistrée).
 
 - **Home Assistant, rôles PBS, PVE, broker MQTT et logs** (homelab#449) : ils s'ajoutent aux rôles du hub publiés, avec leur connexion et des informations (remplissage des datastores, nombre de VM et de CT, accès anonyme et gestion des comptes du broker, émetteurs de logs sur 24 h), sans alerte. Voir [Rôles du hub](docs/home-assistant.md#rôles-du-hub).

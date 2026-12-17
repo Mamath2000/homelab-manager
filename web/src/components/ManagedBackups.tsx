@@ -844,7 +844,7 @@ function ClientInstall({ host, mode, options, canManage }: { host: Host; mode: H
       <p className="mb-2">Le client PBS (proxmox-backup-client) n'est pas sur cet hôte : l'agent ne peut pas sauvegarder.</p>
       {options.length === 0 ? (
         <p className="text-xs text-amber-200/80">
-          Aucune installation automatique possible : le paquet APT n'existe que pour Debian bookworm / trixie amd64, l'image Docker que pour amd64. Installer
+          Aucune installation automatique possible : le paquet APT n'existe que pour Debian bookworm / trixie amd64 et trixie arm64, l'image Docker que pour amd64. Installer
           Docker, ou le client à la main, puis l'agent le détectera.
         </p>
       ) : canManage ? (

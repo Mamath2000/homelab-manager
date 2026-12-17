@@ -521,7 +521,7 @@ export function registerBackupJobRoutes(app: FastifyInstance) {
       if (!host) return reply.code(404).send({ error: 'host not found' });
       if (!isOnline(host._id.toHexString())) return reply.code(409).send({ error: 'hôte hors ligne' });
       if (!clientState(host.capabilities).install.includes(req.body.method)) {
-        return reply.code(400).send({ error: req.body.method === 'apt' ? 'installation APT impossible ici (Debian bookworm / trixie amd64 uniquement)' : 'installation Docker impossible ici (Docker sur amd64 uniquement)' });
+        return reply.code(400).send({ error: req.body.method === 'apt' ? 'installation APT impossible ici (Debian bookworm / trixie amd64 ou trixie arm64 uniquement)' : 'installation Docker impossible ici (Docker sur amd64 uniquement)' });
       }
       // the image to pull is the one of the settings, sent with the definition
       await syncHost(host._id);
