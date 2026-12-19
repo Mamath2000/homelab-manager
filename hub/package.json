@@ -12,15 +12,15 @@
     "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
-    "@fastify/cookie": "^11.1.5",
-    "@fastify/helmet": "^13.2.0",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/helmet": "^13.2.1",
     "@fastify/static": "^10.1.5",
     "@fastify/websocket": "^11.3.8",
     "@peculiar/x509": "^3.1.0",
-    "@simplewebauthn/server": "^14.1.0",
-    "fastify": "^5.12.5",
-    "mongodb": "^7.9.1",
-    "mqtt": "^5.17.0",
+    "@simplewebauthn/server": "^14.2.1",
+    "fastify": "^5.12.10",
+    "mongodb": "^7.10.1",
+    "mqtt": "^5.18.0",
     "reflect-metadata": "^0.2.2",
     "smol-toml": "^1.3.4"
   },
@@ -28,7 +28,7 @@
     "@types/node": "^22.20.5",
     "@types/ws": "^8.18.2",
     "aedes": "^1.2.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2"
   },
   "overrides": {
