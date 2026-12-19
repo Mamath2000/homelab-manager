@@ -53,7 +53,7 @@ services:
 
   mongo:
     # mongo:8.0 — AVX requis par MongoDB 5+ (mongo:4.4 sur un vieux CPU, empreinte à remplacer)
-    image: mongo:8.0@sha256:b9924c330a8bbc5800fe9c69f04a84e221eca7b28fd049a0354147d9908fa142
+    image: mongo:8.3@sha256:34be06c7f5c32c92e765027e9a06b6dd7765906e724a809e3e988155695bf236
     container_name: homelab-manager-mongo
     restart: unless-stopped
     # uid mongodb de l'image : l'entrypoint n'a alors ni chown ni gosu à faire, donc aucune capacité à conserver
