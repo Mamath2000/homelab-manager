@@ -153,7 +153,7 @@ release-key: ## Crée la clé de signature des agents (une fois) : clé privée 
 docker-build: ## Construit l'image locale homelab-manager:latest (sans push ; agents signés si la clé de release est présente)
 	bash docker-release.sh build
 
-docker-prune: ## Libère le disque : dist, anciennes images locales (garde latest, dev + version courante), images orphelines, cache buildx > 7 j
+docker-prune: ## Libère le disque : dist, anciennes images locales (garde latest, dev + version courante), images orphelines, cache buildx au-delà de 15 Go par builder
 	bash docker-release.sh prune
 
 hardened-pin: ## Affiche les empreintes (digest) des images de compose.hardened.yml : make hardened-pin TAG=1.2.24 (défaut : latest)

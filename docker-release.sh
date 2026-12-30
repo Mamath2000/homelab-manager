@@ -12,7 +12,7 @@
 #                   et commitée), synchro des applications HAOS prod et déploiement de la doc publique (GitHub Pages,
 #                   workflow docs.yml sur le tag vX.Y.Z) lancés ; confirmation demandée sauf YES=1
 #   prune         : libère le disque : agent/hub/web dist, anciennes images locales de homelab-manager et
-#                   homelab-agent-haos (restent latest, dev et la version courante), images orphelines, cache buildx > 7 j
+#                   homelab-agent-haos (restent latest, dev et la version courante), images orphelines, cache buildx au-delà de CACHE_MAX (15GB par builder)
 #                   (proposé aussi en fin de release, avec confirmation ; YES=1 l'accepte d'office)
 #   direct        : contournement de Docker Hub : build amd64 sans identifiants (config Docker vide), image
 #                   transférée par ssh dans le CT du hub (docker save | docker load), puis compose up du service.
@@ -44,6 +44,18 @@ next_version() {
     esac
 }
 
+# cap_cache : ramène le cache de chaque builder sous CACHE_MAX, les couches les moins récemment utilisées d'abord.
+# Une limite d'âge (until=…) ne suffit pas : BuildKit garde une vieille couche tant qu'une plus récente en dépend.
+CACHE_MAX=${CACHE_MAX:-15GB}
+cap_cache() {
+    local builder
+    for builder in default "$BUILDER"; do
+        docker buildx inspect "$builder" >/dev/null 2>&1 || continue
+        docker buildx prune -f --builder "$builder" --max-used-space "$CACHE_MAX" >/dev/null \
+            || echo "⚠️  Cache du builder $builder non réduit"
+    done
+}
+
 # prune_old : supprime les anciens artefacts de build (les erreurs sont ignorées : image en cours d'utilisation…)
 prune_old() {
     echo "🧹 Nettoyage des anciens artefacts de build"
@@ -55,13 +67,13 @@ prune_old() {
         | grep -Ev ":(latest|dev|local|$keep|$keep-dev|$keep-[0-9a-f]+)$" \
         | xargs -r docker rmi 2>/dev/null || true
     docker image prune -f >/dev/null 2>&1 || true
-    docker buildx prune -f --filter until=168h >/dev/null 2>&1 || true
-    docker buildx prune -f --builder "$BUILDER" --filter until=168h >/dev/null 2>&1 || true
+    cap_cache
     docker system df
 }
 
-# ask_prune : fin de release, nettoyage après confirmation (sans terminal et sans YES=1 : ignoré)
+# ask_prune : fin de release, nettoyage après confirmation (sans terminal et sans YES=1 : seul le cache buildx est réduit)
 ask_prune() {
+    cap_cache
     if [ "${YES:-}" != "1" ]; then
         [ -t 0 ] || { echo "⏸️  Nettoyage non lancé (pas de terminal) : bash docker-release.sh prune"; return 0; }
         read -r -p "Nettoyer les anciens artefacts de build (dist, anciennes images, cache buildx) ? [o/N] " answer
