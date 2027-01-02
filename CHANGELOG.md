@@ -16,6 +16,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). L'h
 
 - **Home Assistant, connexion des rôles** (homelab#440) : chaque rôle Omada ou ESPHome publié a une entité **Connexion &lt;rôle&gt;**, sur Homelab Manager ou l'appareil de son site. Voir [Rôles du hub](docs/home-assistant.md#rôles-du-hub).
 
+### Modifié
+
+- **Passage à MongoDB 9** : le `compose.yml` de référence et le déploiement durci passent à `mongo:9.0`, depuis `mongo:8.0` ou `mongo:8` directement (`mongo:7` passe d'abord par `mongo:8.0`). Faire un dump avant : le hub monte la `featureCompatibilityVersion` au démarrage, et revenir en arrière demande de le restaurer. MongoDB 9.0 ne démarre pas sur un noyau Linux de `6.19` à `7.0.13`. Voir [Mise à jour de MongoDB](docs/installation.md#mise-à-jour-de-mongodb). (homelab#318)
+
 ## 1.6.5 - 2026-12-12
 
 ### Ajouté

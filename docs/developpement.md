@@ -80,7 +80,7 @@ Le `toolchain` de `agent/go.mod` (1.27.x) est téléchargé automatiquement par 
 
 **Docker, make, gh** : `sudo apt install make docker.io docker-buildx gh` (ou les dépôts officiels Docker / GitHub), puis `gh auth login` et `docker login` (Docker Hub, pour pousser les releases). Ajouter l'utilisateur au groupe `docker`.
 
-**MongoDB** : un conteneur suffit, par exemple `docker run -d --name hm-mongo -p 27017:27017 mongo:8.0`.
+**MongoDB** : un conteneur suffit, par exemple `docker run -d --name hm-mongo -p 27017:27017 mongo:9.0`.
 
 Vérification :
 
